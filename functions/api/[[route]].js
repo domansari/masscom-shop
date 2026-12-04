@@ -372,6 +372,7 @@ export async function onRequest({request,env}) {
           }]}})
       });
       const result=await response.json().catch(()=>({}));
+      console.log('WhatsApp rent reminder API result',JSON.stringify({http_status:response.status,message_id:result.messages?.[0]?.id||null,error_code:result.error?.code||null,error_subcode:result.error?.error_subcode||null,error_type:result.error?.type||null,error_message:result.error?.message||null}));
       if (!response.ok || result.error || !result.messages?.[0]?.id) {
         console.error('WhatsApp rent reminder rejected',response.status,result.error?.code||'unknown');
         return send({error:'WhatsApp संदेश नहीं भेजा गया। नंबर, template approval और API access token जाँचें।'},502);
