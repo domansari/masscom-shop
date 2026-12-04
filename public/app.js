@@ -704,8 +704,8 @@ root.addEventListener('click',async event=>{
     button.textContent='भेजा जा रहा है…';
     messageStatus='WhatsApp संदेश भेजा जा रहा है…';
     try {
-      await api('send-rent-reminder',{id,kind:button.dataset.kind,as_of:tenantDueMonth});
-      messageStatus=row.name+' को WhatsApp बकाया संदेश भेज दिया गया।';
+      const result=await api('send-rent-reminder',{id,kind:button.dataset.kind,as_of:tenantDueMonth});
+      messageStatus=row.name+' के लिए Meta ने संदेश स्वीकार किया (ID: '+result.message_id+')। WhatsApp delivery की पुष्टि बाकी है।';
       await load();
     } catch (error) {
       messageStatus=error.message;
