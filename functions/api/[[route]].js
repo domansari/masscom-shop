@@ -140,11 +140,62 @@ const missingPhone = '0000000000';
 const missingNumber = '000000000000';
 const duplicateTenant = 'यह मोबाइल नंबर या किरायेदार आईडी पहले से दर्ज है।';
 
+async function verifyMetaWebhookSignature(body, signature, appSecret) {
+  if (typeof signature!=='string' || !/^sha256=[a-f0-9]{64}$/i.test(signature) ||
+      typeof appSecret!=='string' || appSecret.length<20) return false;
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(appSecret),
+    {name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const mac=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(body));
+  return constantTimeTextEqual('sha256='+hex(new Uint8Array(mac)),signature.toLowerCase());
+}
+function webhookResponse(body,status=200) {
+  return new Response(body,{status,headers:{'Cache-Control':'no-store','Content-Type':'text/plain; charset=utf-8','X-Content-Type-Options':'nosniff'}});
+}
+
 export async function onRequest({request,env}) {
   const url = new URL(request.url);
   const route = url.pathname.slice(5);
   const method = request.method;
   const db = env.SHOP_DB;
+  if (route==='whatsapp-webhook') {
+    if (method==='GET') {
+      const mode=url.searchParams.get('hub.mode')||'';
+      const token=url.searchParams.get('hub.verify_token')||'';
+      const challenge=url.searchParams.get('hub.challenge')||'';
+      const expected=env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
+      if (mode==='subscribe' && challenge && typeof expected==='string' && expected.length>=20 &&
+          constantTimeTextEqual(token,expected)) return webhookResponse(challenge);
+      return webhookResponse('Forbidden',403);
+    }
+    if (method==='POST') {
+      const appSecret=env.WHATSAPP_APP_SECRET;
+      if (typeof appSecret!=='string' || appSecret.length<20) return webhookResponse('Webhook is not configured',503);
+      const rawBody=await request.text();
+      if (!await verifyMetaWebhookSignature(rawBody,request.headers.get('X-Hub-Signature-256'),appSecret)) {
+        return webhookResponse('Unauthorized',401);
+      }
+      let event;
+      try { event=JSON.parse(rawBody); } catch { return webhookResponse('Invalid JSON',400); }
+      const updates=[];
+      for (const entry of Array.isArray(event.entry)?event.entry:[]) {
+        for (const change of Array.isArray(entry.changes)?entry.changes:[]) {
+          const value=change?.value||{};
+          for (const item of Array.isArray(value.statuses)?value.statuses:[]) {
+            const status={message_id:text(item.id,240),status:text(item.status,40),
+              timestamp:text(item.timestamp,40),
+              errors:Array.isArray(item.errors)?item.errors.map(error=>({
+                code:error.code||null,title:text(error.title,240),message:text(error.message,500),
+                details:text(error.error_data?.details,500)
+              })):[]};
+            updates.push(status);
+            console.log('WhatsApp delivery status',JSON.stringify(status));
+          }
+        }
+      }
+      return webhookResponse('EVENT_RECEIVED');
+    }
+    return webhookResponse('Method not allowed',405);
+  }
   if (!db) return send({error:'Cloudflare का D1 सेटअप अभी बाकी है।'},503);
   if (method !== 'GET' && (method !== 'POST' || request.headers.get('Origin') !== url.origin)) {
     return send({error:'यह अनुरोध स्वीकार नहीं किया गया।'},403);
