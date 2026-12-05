@@ -252,6 +252,92 @@ function startDashboardClock() {
   tick();
   clock = setInterval(tick,1000);
 }
+
+let bazaarRows;
+let bazaarLoading = false;
+let bazaarError = '';
+const bazaarDates = Array.from({length:10},(_,i)=>'2026-12-'+String(i+1).padStart(2,'0'));
+const bazaarWeekday = new Intl.DateTimeFormat('hi-IN',{weekday:'long',timeZone:'UTC'});
+const bazaarAmount = new Intl.NumberFormat('hi-IN',{maximumFractionDigits:2});
+const bazaarSum = values => Math.round(values.reduce((sum,value)=>sum+(value??0),0)*100)/100;
+const bazaarDailyTotals = rows => bazaarDates.map((_,i)=>bazaarSum(rows.map(row=>row.amounts[i])));
+const bazaarDateLabel = date => date.slice(8)+'/'+date.slice(5,7)+'/'+date.slice(0,4);
+
+async function loadBazaarRows() {
+  bazaarLoading=true;
+  bazaarError='';
+  try { bazaarRows=await api('bazaar-register'); }
+  catch (error) { bazaarError=error.message; }
+  finally {
+    bazaarLoading=false;
+    if (ledger && location.hash==='#markets') render();
+  }
+}
+
+function bazaarRegisterPanel() {
+  if (bazaarError) return '<section class="panel bazaar-register"><p class="error" role="alert">'+escape(bazaarError)+'</p><button id="bazaar-retry">फिर कोशिश करें</button></section>';
+  if (!bazaarRows) return '<section class="panel bazaar-register" role="status">बाज़ार की पंक्तियाँ लोड हो रही हैं…</section>';
+
+  const amountCells = amounts => [...amounts,bazaarSum(amounts)]
+    .map(value=>'<td>'+(value===null?'':bazaarAmount.format(value))+'</td>').join('');
+  const subtotal = (label,rows) => '<tr class="bazaar-total"><th scope="row" colspan="3">'+label+'</th>'+
+    amountCells(bazaarDailyTotals(rows))+'<td></td></tr>';
+  const renderRow = (row,index) => '<tr><td>'+row.section.replace('expense','')+'</td><td>'+
+    (['A','C'].includes(row.section)?index+1:'')+'</td><th scope="row">'+escape(row.name)+'</th>'+
+    amountCells(row.amounts)+'<td><button type="button" data-bazaar-row="'+row.id+'" aria-label="'+
+    escape(row.name+' की पंक्ति संपादित करें')+'">संपादित करें</button></td></tr>';
+  const rowsA=bazaarRows.filter(row=>row.section==='A');
+  const rowsC=bazaarRows.filter(row=>row.section==='C');
+  const dates=bazaarDates.map(date=>'<th scope="col">'+bazaarWeekday.format(new Date(date))+
+    '<br><time datetime="'+date+'">'+bazaarDateLabel(date)+'</time></th>').join('');
+  return '<section class="panel bazaar-register"><div class="toolbar"><h2>बाज़ार वसूली · 01–10 दिसंबर 2026</h2>'+
+    '<button class="primary" id="bazaar-add">नई पंक्ति जोड़ें</button></div><div class="table" tabindex="0" aria-label="बाज़ार वसूली की तालिका">'+
+    '<table><thead><tr><th scope="col">भाग</th><th scope="col">क्रम सं.</th><th scope="col">नाम</th>'+dates+
+    '<th scope="col">टोटल</th><th scope="col">कार्रवाई</th></tr></thead><tbody>'+
+    rowsA.map(renderRow).join('')+subtotal('टोटल कमीशन – एजेंट',rowsA)+
+    bazaarRows.filter(row=>row.section==='B').map(renderRow).join('')+
+    rowsC.map(renderRow).join('')+subtotal('भाग C का कुल',rowsC)+
+    bazaarRows.filter(row=>row.section==='expense').map(renderRow).join('')+
+    '</tbody><tfoot>'+subtotal('कुल (खर्च घटाकर)',bazaarRows)+'</tfoot></table></div></section>';
+}
+
+function editBazaarRow(row) {
+  const requestId=crypto.randomUUID();
+  const sectionField=row ? '' :
+    '<label>भाग<select name="section"><option value="A">A — कमीशन एजेंट</option>'+
+    '<option value="B">B — मोहड़ा</option><option value="C">C</option></select></label>';
+  const limit=row?.section==='expense'?'max="0" min="-1000000000"':'min="0" max="1000000000"';
+  const amountFields=bazaarDates.map((date,i)=>'<label>'+bazaarDateLabel(date)+'<input type="number" name="'+date+
+    '" '+limit+' step="0.01" value="'+(row?.amounts[i]??'')+'"></label>').join('');
+  modal.innerHTML='<h2>'+(row?'पंक्ति संपादित करें':'नई पंक्ति जोड़ें')+'</h2><form>'+sectionField+
+    '<label>नाम<input name="name" required maxlength="100" value="'+escape(row?.name??'')+'"></label>'+
+    '<div class="bazaar-amount-fields">'+amountFields+'</div><p class="error" role="alert"></p>'+
+    '<div class="toolbar"><button type="button">रद्द करें</button><button class="primary" type="submit">सेव करें</button></div></form>';
+  modal.querySelector('button[type=button]').onclick=()=>modal.close();
+  modal.querySelector('form').onsubmit=event=>submit(event,async values=>{
+    const amounts=bazaarDates.map(date=>values[date]===''?null:Number(values[date]));
+    bazaarRows=await api('bazaar-register',{
+      id:row?.id,version:row?.version,section:values.section,name:values.name,amounts,requestId
+    });
+    modal.close();
+    render();
+  });
+  modal.showModal();
+}
+
+function bindBazaarRegister() {
+  if (!bazaarRows && !bazaarLoading && !bazaarError) void loadBazaarRows();
+  document.querySelector('#bazaar-retry')?.addEventListener('click',()=>{
+    void loadBazaarRows();
+    render();
+  });
+  document.querySelector('#bazaar-add')?.addEventListener('click',()=>editBazaarRow());
+  document.querySelectorAll('[data-bazaar-row]').forEach(button=>button.addEventListener('click',()=>{
+    const row=bazaarRows.find(record=>record.id===Number(button.dataset.bazaarRow));
+    if (row) editBazaarRow(row);
+  }));
+}
+
 function render(error = '') {
   clearInterval(clock);
   logout.hidden = !ledger;
@@ -601,7 +687,9 @@ function render(error = '') {
       '<section class="panel market-summary">'+toolbar('बाज़ार का सारांश')+
       '<div class="metrics">'+renderMetrics(collectionMetrics(current))+'</div></section>'
     : '<div class="toolbar"><a class="button" href="#dashboard">← डैशबोर्ड</a></div>';
-  root.innerHTML = pageHeader+'<section class="panel">'+body+'</section>';
+  const register = route==='markets' ? bazaarRegisterPanel() : '';
+  root.innerHTML = pageHeader+register+'<section class="panel">'+body+'</section>';
+  if (route==='markets') bindBazaarRegister();
   if (isMarketPage) startDashboardClock();
   document.querySelector('#deposit-return-auth')?.addEventListener('submit',event=>submit(event,async ({password})=>{
     const id=event.currentTarget.dataset.id;
@@ -1140,6 +1228,8 @@ logout.onclick=async ()=>{
   catch (error) { if(error.status!==401){window.alert((error instanceof TypeError ? 'इंटरनेट कनेक्शन जाँचकर फिर कोशिश करें।' : error.message));return;} }
   finally {logout.disabled=false;}
   ledger=null;
+  bazaarRows=undefined;
+  bazaarError='';
   month=null;
   location.hash='dashboard';
   render();

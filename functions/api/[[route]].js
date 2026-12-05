@@ -59,6 +59,87 @@ function text(value, max = 120) {
 }
 const validAmount = amount => Number.isSafeInteger(amount) && amount > 0 && amount <= 10000000000;
 
+
+const bazaarSeed = [
+  [1,"A","जमुना",[75,70,60,50,60,null,null,null,null,null]],
+  [2,"A","मुन्ना",[150,210,150,160,0,null,null,null,null,null]],
+  [3,"A","नईम",[60,0,100,60,70,null,null,null,null,null]],
+  [4,"A","भोला",[90,70,90,80,60,null,null,null,null,null]],
+  [5,"A","आज़म",[550,500,660,700,560,null,null,null,null,null]],
+  [6,"A","गोला",[200,170,180,180,200,null,null,null,null,null]],
+  [7,"A","जयराम",[350,380,400,480,350,null,null,null,null,null]],
+  [8,"A","कलिका",[210,270,270,240,220,null,null,null,null,null]],
+  [9,"A","ब्रिजेश",[60,70,50,60,90,null,null,null,null,null]],
+  [10,"A","झिंगुरी सोनू",[150,140,100,110,100,null,null,null,null,null]],
+  [11,"A","इमरान",[40,30,30,40,30,null,null,null,null,null]],
+  [12,"A","जितेंदर  पाल जी",[110,130,110,90,120,null,null,null,null,null]],
+  [13,"A","मोहिउद्दीन गोलू",[70,70,80,60,50,null,null,null,null,null]],
+  [14,"A","मोनू",[150,190,90,120,140,null,null,null,null,null]],
+  [15,"A","दारा",[70,60,80,50,70,null,null,null,null,null]],
+  [16,"A","अक्षय",[115,90,140,80,100,null,null,null,null,null]],
+  [17,"A","साहिल",[50,50,50,0,50,null,null,null,null,null]],
+  [18,"A","गुड्डू",[0,40,30,0,20,null,null,null,null,null]],
+  [19,"A","मोती",[20,20,20,0,20,null,null,null,null,null]],
+  [20,"A","पर्दुमन मंगल",[250,60,80,60,300,null,null,null,null,null]],
+  [21,"A","राजा रफ़ीक",[100,100,0,100,0,null,null,null,null,null]],
+  [22,"A","इसराइल राजा",[35,100,60,0,100,null,null,null,null,null]],
+  [23,"A","छागुर",[100,100,100,0,100,null,null,null,null,null]],
+  [24,"B","मोहड़ा",[2410,1400,1480,1490,2560,null,null,null,null,null]],
+  [25,"C","शेरा",[0,0,0,0,0,null,null,null,null,null]],
+  [26,"C","आजाद",[0,0,0,0,70,null,null,null,null,null]],
+  [27,"C","गफ्फार",[30,20,50,70,100,null,null,null,null,null]],
+  [28,"C","बाबर",[0,0,60,120,0,null,null,null,null,null]],
+  [29,"C","कल्लू",[120,100,80,50,70,null,null,null,null,null]],
+  [30,"C","नगीना",[100,100,100,160,100,null,null,null,null,null]],
+  [31,"C","अज़ीज़",[0,0,60,0,60,null,null,null,null,null]],
+  [32,"C","सुभाष",[0,0,0,0,0,null,null,null,null,null]],
+  [33,"C","जमालु",[0,0,300,250,300,null,null,null,null,null]],
+  [34,"C","अकबर",[0,0,90,50,0,null,null,null,null,null]],
+  [35,"C","लाला",[50,55,100,0,0,null,null,null,null,null]],
+  [36,"C","मछली",[1050,0,0,0,1150,null,null,null,null,null]],
+  [37,"expense","खर्च",[-300,-200,-200,-200,-300,null,null,null,null,null]]
+];
+async function bazaarRegister(db, method, data) {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS bazaar_register (
+    id INTEGER PRIMARY KEY, section TEXT NOT NULL, name TEXT NOT NULL,
+    amounts TEXT NOT NULL, request_id TEXT UNIQUE, version INTEGER NOT NULL DEFAULT 0
+  )`).run();
+  if (!await db.prepare('SELECT id FROM bazaar_register LIMIT 1').first()) {
+    await db.batch(bazaarSeed.map(([id,section,name,amounts])=>
+      db.prepare('INSERT OR IGNORE INTO bazaar_register (id,section,name,amounts) VALUES (?,?,?,?)')
+        .bind(id,section,name,JSON.stringify(amounts))));
+  }
+  if (method==='POST') {
+    const row = Number.isSafeInteger(data.id)
+      ? await db.prepare('SELECT section FROM bazaar_register WHERE id=?').bind(data.id).first()
+      : null;
+    if (data.id!=null && !row) return send({error:'पंक्ति नहीं मिली।'},404);
+    const section=row?.section ?? data.section;
+    const name=text(data.name,100);
+    const amounts=data.amounts;
+    if (!['A','B','C','expense'].includes(section) || !name ||
+        !Array.isArray(amounts) || amounts.length!==10 ||
+        amounts.some(value=>value!==null && (!Number.isFinite(value) || Math.abs(value)>1e9 ||
+          (section==='expense' ? value>0 : value<0) || Math.abs(Math.round(value*100)-value*100)>0.0001))) {
+      return send({error:'नाम और सभी राशियाँ जाँचें। खर्च की राशि ऋणात्मक रखें।'},400);
+    }
+    if (row) {
+      const result=await db.prepare(`UPDATE bazaar_register SET name=?,amounts=?,version=version+1
+        WHERE id=? AND version=?`).bind(name,JSON.stringify(amounts),data.id,data.version ?? -1).run();
+      if (!result.meta.changes) return send({error:'पंक्ति बदल चुकी है। पेज रीफ़्रेश करके फिर कोशिश करें।'},409);
+    } else {
+      if (!['A','B','C'].includes(section) || typeof data.requestId!=='string' ||
+          !/^[0-9a-f-]{36}$/.test(data.requestId)) return send({error:'पंक्ति का विवरण जाँचें।'},400);
+      await db.prepare(`INSERT INTO bazaar_register (section,name,amounts,request_id)
+        VALUES (?,?,?,?) ON CONFLICT(request_id) DO NOTHING`).bind(section,name,JSON.stringify(amounts),data.requestId).run();
+    }
+  } else if (method!=='GET') {
+    return send({error:'अनुरोध अमान्य है।'},405);
+  }
+  const {results}=await db.prepare('SELECT id,section,name,amounts,version FROM bazaar_register ORDER BY id').all();
+  return send(results.map(row=>({...row,amounts:JSON.parse(row.amounts)})));
+}
+
 async function verifyPassword(db,request,password) {
   if (typeof password !== 'string' || password.length < 8 || password.length > 20) {
     return send({error:'8 से 20 अक्षरों का पासवर्ड डालें।'},400);
@@ -289,6 +370,7 @@ export async function onRequest({request,env}) {
     if (!id || !await db.prepare('SELECT id FROM sessions WHERE id=? AND expires>?').bind(id,Date.now()).first()) {
       return send({error:'कृपया लॉगिन करें।'},401);
     }
+    if (route==='bazaar-register') return await bazaarRegister(db,method,data);
     if (method === 'POST' && route === 'logout') {
       await db.prepare('DELETE FROM sessions WHERE id=?').bind(id).run();
       return send({ok:true},200,'');
