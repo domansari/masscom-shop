@@ -203,3 +203,10 @@ label{display:grid;gap:6px;margin-bottom:12px}input,select{min-width:0}form{disp
 .bazaar-register time{font:inherit;color:#cbd5e1}
 .bazaar-register .bazaar-total{background:#1e3a5f;font-weight:700}
 .bazaar-amount-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+
+#bazaar-range{display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+#bazaar-range label{margin:0}
+.bazaar-register td:has([data-bazaar-date]){padding:0}
+.bazaar-register [data-bazaar-date]{width:110px;min-height:38px;border:1px solid transparent;border-radius:0;text-align:right;background:#111b32}
+.bazaar-register [data-bazaar-date]:focus{outline:2px solid #93c5fd;outline-offset:-2px}
+.bazaar-register [data-bazaar-date][aria-invalid]{border-color:#fb7185}
