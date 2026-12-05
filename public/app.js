@@ -370,7 +370,7 @@ function render(error = '') {
     return;
   }
   const route = location.hash.slice(1);
-  const activeNav = route==='markets' || route==='shops' ? marketNav : rentNav;
+  const activeNav = route==='markets' ? marketNav : rentNav;
   for (const tab of [rentNav, marketNav]) {
     if (tab===activeNav) tab.setAttribute('aria-current','location');
     else tab.removeAttribute('aria-current');
@@ -425,6 +425,18 @@ function render(error = '') {
     }
   } else if (route === 'markets') {
     body = bazaarRegisterPanel();
+  } else if (route === 'shop-markets') {
+    body = toolbar('मार्केट',action('market','','मार्केट जोड़ें')) + table(['मार्केट','कुल दुकानें','किराये पर','आगे के लिए आवंटित','स्वयं उपयोग','खाली',''],activeMarkets().map(m=>{
+      const shops = activeShops().filter(s=>s.market_id===m.id);
+      const blocked = shops.filter(s=>s.is_blocked).length;
+      const rentable = shops.filter(s=>!s.is_blocked);
+      const rented = rentable.filter(s=>occupied(s.id)).length;
+      const reserved = rentable.filter(s=>!occupied(s.id) && ledger.leases.some(l=>l.shop_id===s.id && l.start_month>current)).length;
+      const canArchive = !blocked && !shops.some(s=>ledger.leases.some(l=>l.shop_id===s.id && (!l.end_month || l.end_month>=current)));
+      return [escape(m.name),shops.length,rented,reserved,blocked,rentable.length-rented-reserved,
+        action('open-market',m.id,'दुकानें देखें','shops')+' '+action('market',m.id,'मार्केट संपादित करें')+
+        (canArchive?' '+action('archive-market',m.id,'मार्केट हटाएँ'):'')];
+    }));
   } else if (route === 'shops') {
     const headers = ['मार्केट','दुकान','पता','स्थिति','आवंटित किरायेदार','चालू माह जमा / बाकी',''];
     const currentRentByLease = new Map(rentRows(current).map(row=>[row.l.id,row]));
@@ -659,15 +671,15 @@ function render(error = '') {
       renderMetrics(metrics)+'</div></section>'+
       '<div class="rent-charts">'+charts+'</div>'+
       '<div class="grid dashboard-grid"><section class="card"><span class="icon" aria-hidden="true">▦</span><h2>मार्केट और दुकानें</h2>'+
-      '<nav class="catalog-tabs" aria-label="मार्केट और दुकानें"><a class="button" href="#markets">मार्केट <strong>'+activeMarkets().length+'</strong></a>'+
+      '<nav class="catalog-tabs" aria-label="मार्केट और दुकानें"><a class="button" href="#shop-markets">मार्केट <strong>'+activeMarkets().length+'</strong></a>'+
       '<a class="button" href="#shops">दुकानें <strong>'+activeShops().length+'</strong></a></nav></section>'+cards.map(([title,description,icon,target])=>'<a class="card" href="#'+target+'"><span class="icon" aria-hidden="true">'+icon+'</span><h2>'+title+'</h2><p>'+description+'</p></a>').join('')+
       '</div>';
     startDashboardClock();
     return;
   }
-  const isMarketPage = route==='markets' || route==='shops';
-  if (route==='shops') {
-    const tabs = [['markets','मार्केट'],['shops','दुकानें']].map(([target,label])=>
+  const isMarketPage = route==='markets';
+  if (route==='shop-markets' || route==='shops') {
+    const tabs = [['shop-markets','मार्केट'],['shops','दुकानें']].map(([target,label])=>
       '<a class="button tenant-tab" href="#'+target+'"'+(route===target?' aria-current="page"':'')+'>'+label+'</a>'
     ).join('');
     body = '<nav class="tenant-tabs" aria-label="मार्केट और दुकानें">'+tabs+'</nav>'+body;
@@ -677,7 +689,7 @@ function render(error = '') {
       '<section class="panel market-summary">'+toolbar('बाज़ार का सारांश')+
       '<div class="metrics">'+renderMetrics(collectionMetrics(current))+'</div></section>'
     : '<div class="toolbar"><a class="button" href="#dashboard">← डैशबोर्ड</a></div>';
-  root.innerHTML = pageHeader+(route==='markets' ? body : '<section class="panel">'+body+'</section>');
+  root.innerHTML = pageHeader+(isMarketPage ? body : '<section class="panel">'+body+'</section>');
   if (route==='markets') bindBazaarRegister();
   if (isMarketPage) startDashboardClock();
   document.querySelector('#deposit-return-auth')?.addEventListener('submit',event=>submit(event,async ({password})=>{
