@@ -99,6 +99,19 @@ const bazaarSeed = [
   [36,"C","मछली"],
   [37,"expense","खर्च"]
 ];
+async function bazaarCollectionTotals(db, from) {
+  const today=day();
+  const monthStart=today.slice(0,7)+'-01';
+  const nextMonth=new Date(Date.parse(monthStart)+32*86400000).toISOString().slice(0,7)+'-01';
+  const tenDaysLater=new Date(Date.parse(from)+10*86400000).toISOString().slice(0,10);
+  return await db.prepare(`SELECT
+    COALESCE(SUM(CASE WHEN entry_date=?1 THEN paise END),0) AS today,
+    COALESCE(SUM(CASE WHEN entry_date>=?2 AND entry_date<?3 THEN paise END),0) AS month,
+    COALESCE(SUM(CASE WHEN entry_date>=?4 AND entry_date<?5 THEN paise END),0) AS period
+    FROM bazaar_daily_entries
+    WHERE (entry_date>=?2 AND entry_date<?3) OR (entry_date>=?4 AND entry_date<?5)`)
+    .bind(today,monthStart,nextMonth,from,tenDaysLater).first();
+}
 async function bazaarRegister(db, method, data, query) {
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS bazaar_register (
@@ -121,11 +134,12 @@ async function bazaarRegister(db, method, data, query) {
     if (!dateValid(from) || !dateValid(to) || from>to || Date.parse(to)-Date.parse(from)>30*86400000) {
       return send({error:'अधिकतम 31 दिनों की वैध तारीख़ें चुनें।'},400);
     }
+    if (query.get('summary')==='1') return send(await bazaarCollectionTotals(db,from));
     const [rows,entries]=await db.batch([
       db.prepare('SELECT id,section,name,version FROM bazaar_register ORDER BY id'),
       db.prepare('SELECT entry_date,row_id,paise FROM bazaar_daily_entries WHERE entry_date BETWEEN ? AND ?').bind(from,to)
     ]);
-    return send({rows:rows.results,entries:entries.results});
+    return send({rows:rows.results,entries:entries.results,summary:await bazaarCollectionTotals(db,from)});
   }
   if (method!=='POST') return send({error:'अनुरोध अमान्य है।'},405);
   const row=Number.isSafeInteger(data.id)

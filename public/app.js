@@ -256,6 +256,8 @@ function startDashboardClock() {
 
 let bazaarRows;
 let bazaarRange;
+let bazaarSummary;
+let bazaarSummaryRequest=0;
 let bazaarLoading=false;
 let bazaarError='';
 const bazaarWeekday=new Intl.DateTimeFormat('hi-IN',{weekday:'long',timeZone:'UTC'});
@@ -295,12 +297,35 @@ function updateBazaarTotals(panel) {
     cell.textContent=bazaarAmount.format((totals.get(cell.dataset.bazaarTotal)??0)/100);
   });
 }
+function bazaarSummaryMetrics() {
+  const {from}=bazaarRange??defaultBazaarRange();
+  const to=shiftBazaarDate(from,9);
+  const metrics=[
+    ['आज की वसूली','today'],
+    ['इस महीने की वसूली','month'],
+    ['पखवाड़े की वसूली','period']
+  ];
+  return metrics.map(([label,key])=>'<div class="metric">'+label+
+    (key==='period'?'<small>'+bazaarDateLabel(from)+' – '+bazaarDateLabel(to)+'</small>':'')+
+    '<strong>'+(bazaarSummary?money(bazaarSummary[key]/100):'—')+'</strong></div>').join('');
+}
+async function refreshBazaarSummary(range) {
+  const request=++bazaarSummaryRequest;
+  const summary=await api('bazaar-register?'+new URLSearchParams({...range,summary:'1'}));
+  if (request!==bazaarSummaryRequest || bazaarRange!==range) return;
+  bazaarSummary=summary;
+  const metrics=document.querySelector('.market-summary .metrics');
+  if (metrics) metrics.innerHTML=bazaarSummaryMetrics();
+}
 async function loadBazaarRows(range=bazaarRange??defaultBazaarRange()) {
   bazaarRange=range;
+  bazaarSummary=undefined;
+  bazaarSummaryRequest++;
   bazaarLoading=true;
   bazaarError='';
   try {
-    const {rows,entries}=await api('bazaar-register?'+new URLSearchParams(range));
+    const {rows,entries,summary}=await api('bazaar-register?'+new URLSearchParams(range));
+    bazaarSummary=summary;
     const amounts=new Map(entries.map(entry=>[entry.row_id+':'+entry.entry_date,entry.paise]));
     bazaarRows=rows.map(row=>({...row,amounts}));
   } catch (error) {
@@ -387,7 +412,14 @@ function bindBazaarRegister() {
         input.setAttribute('aria-invalid','true');
         error.textContent=failure.message;
         return false;
-      }).finally(()=>pending.delete(input));
+      }).finally(()=>{
+        pending.delete(input);
+        if (!pending.size && bazaarRange) {
+          void refreshBazaarSummary(bazaarRange).catch(failure=>{
+            error.textContent='वसूली का सारांश अपडेट नहीं हुआ। '+failure.message;
+          });
+        }
+      });
     pending.set(input,request);
     return request;
   }
@@ -785,7 +817,7 @@ function render(error = '') {
   const pageHeader = isMarketPage
     ? dashboardHero('बाज़ार प्रबंधन')+
       '<section class="panel market-summary">'+toolbar('बाज़ार का सारांश')+
-      '<div class="metrics">'+renderMetrics(collectionMetrics(current))+'</div></section>'
+      '<div class="metrics">'+bazaarSummaryMetrics()+'</div></section>'
     : '<div class="toolbar"><a class="button" href="#dashboard">← डैशबोर्ड</a></div>';
   root.innerHTML = pageHeader+(isMarketPage ? body : '<section class="panel">'+body+'</section>');
   if (route==='markets') bindBazaarRegister();
@@ -1329,6 +1361,7 @@ logout.onclick=async ()=>{
   ledger=null;
   bazaarRows=undefined;
   bazaarRange=undefined;
+  bazaarSummary=undefined;
   bazaarError='';
   month=null;
   location.hash='dashboard';

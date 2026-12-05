@@ -196,7 +196,9 @@ label{display:grid;gap:6px;margin-bottom:12px}input,select{min-width:0}form{disp
 }
 
 .market-summary{margin-bottom:18px}
-.market-summary .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+.market-summary .metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.market-summary .metric small{display:block;margin-top:4px;color:#d1d5db}
+@media(max-width:540px){.market-summary .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .bazaar-register{margin-bottom:18px}
 .bazaar-register td,.bazaar-register th{white-space:nowrap}
