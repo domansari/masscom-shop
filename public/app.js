@@ -307,7 +307,7 @@ function bazaarSummaryMetrics() {
   ];
   return metrics.map(([label,key])=>'<div class="metric">'+label+
     (key==='period'?'<small>'+bazaarDateLabel(from)+' – '+bazaarDateLabel(to)+'</small>':'')+
-    '<strong>'+(bazaarSummary?money(bazaarSummary[key]/100):'—')+'</strong></div>').join('');
+    '<strong>'+(bazaarSummary?money(bazaarSummary[key]):'—')+'</strong></div>').join('');
 }
 async function refreshBazaarSummary(range) {
   const request=++bazaarSummaryRequest;
