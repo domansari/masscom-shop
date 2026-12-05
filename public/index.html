@@ -4,13 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>मासकॉम दुकान किराया प्रबंधन</title>
-  <link rel="stylesheet" href="/styles.css?v=catalog-tabs1">
-  <script type="module" src="/app.js?v=whatsapp-rent-reminder2"></script>
+  <link rel="stylesheet" href="/styles.css?v=management-nav1">
+  <script type="module" src="/app.js?v=management-nav1"></script>
 </head>
 <body>
   <header>
     <div class="bar">
-      <a class="brand" href="#dashboard"><img src="/dashboard-logo.png" alt="" width="30" height="22">दुकान किराया प्रबंधन</a>
+      <a class="brand" id="login-brand" href="#dashboard"><img src="/dashboard-logo.png" alt="" width="30" height="22">दुकान किराया प्रबंधन</a>
+      <nav id="management-nav" aria-label="मुख्य नेविगेशन" hidden>
+        <a class="button brand" id="rent-nav" href="#dashboard"><img src="/dashboard-logo.png" alt="" width="30" height="22">दुकान किराया प्रबंधन</a>
+        <a class="button" id="market-nav" href="#markets">बाज़ार प्रबंधन</a>
+      </nav>
       <button id="logout" hidden>लॉग आउट</button>
     </div>
   </header>

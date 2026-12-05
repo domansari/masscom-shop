@@ -4,6 +4,10 @@ const formatTenantId = value => (value || '').replace(/^([0-9]{4})([0-9]{4})([0-
 const root = document.querySelector('#app');
 const modal = document.querySelector('#modal');
 const logout = document.querySelector('#logout');
+const loginBrand = document.querySelector('#login-brand');
+const managementNav = document.querySelector('#management-nav');
+const rentNav = document.querySelector('#rent-nav');
+const marketNav = document.querySelector('#market-nav');
 const topButton = document.createElement('button');
 topButton.id = 'back-to-top';
 topButton.type = 'button';
@@ -219,6 +223,8 @@ function chartPanel(title, rows, format, bar=false) {
 function render(error = '') {
   clearInterval(clock);
   logout.hidden = !ledger;
+  loginBrand.hidden = Boolean(ledger);
+  managementNav.hidden = !ledger;
   if (!ledger) {
     const authRoute=location.hash.slice(1);
     if (authRoute==='forgot-password') {
@@ -246,6 +252,11 @@ function render(error = '') {
     return;
   }
   const route = location.hash.slice(1);
+  const activeNav = route==='markets' || route==='shops' ? marketNav : rentNav;
+  for (const tab of [rentNav, marketNav]) {
+    if (tab===activeNav) tab.setAttribute('aria-current','location');
+    else tab.removeAttribute('aria-current');
+  }
   if (route==='tenants/deposits') tenantTab='deposits';
   const toolbar = (title,tools='')=>'<div class="toolbar"><h2>'+title+'</h2><div>'+tools+'</div></div>';
   let body;

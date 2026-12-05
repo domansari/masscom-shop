@@ -183,3 +183,14 @@ label{display:grid;gap:6px;margin-bottom:12px}input,select{min-width:0}form{disp
 .signature-row{display:flex;justify-content:space-between;gap:15mm;margin-top:18mm;text-align:center}
 .signature-row span{width:50%}
 @media print{.deposit-return-receipt{font-size:12pt}.signature-row{break-inside:avoid}}
+
+#management-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#management-nav .button{display:inline-flex;align-items:center;min-height:36px;padding:5px 9px;font:600 clamp(.75rem,2.6vw,1rem) Inter,system-ui,sans-serif}
+#management-nav [aria-current]{background:#1e3a5f;border-color:#93c5fd}
+#logout{flex:none;margin-inline-start:auto}
+@media(max-width:420px){
+  .bar{width:calc(100% - 16px);gap:6px}
+  #management-nav .button,#logout{padding-inline:6px;font-size:.75rem}
+  #management-nav .brand{gap:4px}
+  #management-nav .brand img{width:23px}
+}
