@@ -424,17 +424,7 @@ function render(error = '') {
         ]));
     }
   } else if (route === 'markets') {
-    body = toolbar('मार्केट',action('market','','मार्केट जोड़ें')) + table(['मार्केट','कुल दुकानें','किराये पर','आगे के लिए आवंटित','स्वयं उपयोग','खाली',''],activeMarkets().map(m=>{
-      const shops = activeShops().filter(s=>s.market_id===m.id);
-      const blocked = shops.filter(s=>s.is_blocked).length;
-      const rentable = shops.filter(s=>!s.is_blocked);
-      const rented = rentable.filter(s=>occupied(s.id)).length;
-      const reserved = rentable.filter(s=>!occupied(s.id) && ledger.leases.some(l=>l.shop_id===s.id && l.start_month>current)).length;
-      const canArchive = !blocked && !shops.some(s=>ledger.leases.some(l=>l.shop_id===s.id && (!l.end_month || l.end_month>=current)));
-      return [escape(m.name),shops.length,rented,reserved,blocked,rentable.length-rented-reserved,
-        action('open-market',m.id,'दुकानें देखें','shops')+' '+action('market',m.id,'मार्केट संपादित करें')+
-        (canArchive?' '+action('archive-market',m.id,'मार्केट हटाएँ'):'')];
-    }));
+    body = bazaarRegisterPanel();
   } else if (route === 'shops') {
     const headers = ['मार्केट','दुकान','पता','स्थिति','आवंटित किरायेदार','चालू माह जमा / बाकी',''];
     const currentRentByLease = new Map(rentRows(current).map(row=>[row.l.id,row]));
@@ -676,7 +666,7 @@ function render(error = '') {
     return;
   }
   const isMarketPage = route==='markets' || route==='shops';
-  if (isMarketPage) {
+  if (route==='shops') {
     const tabs = [['markets','मार्केट'],['shops','दुकानें']].map(([target,label])=>
       '<a class="button tenant-tab" href="#'+target+'"'+(route===target?' aria-current="page"':'')+'>'+label+'</a>'
     ).join('');
@@ -687,8 +677,7 @@ function render(error = '') {
       '<section class="panel market-summary">'+toolbar('बाज़ार का सारांश')+
       '<div class="metrics">'+renderMetrics(collectionMetrics(current))+'</div></section>'
     : '<div class="toolbar"><a class="button" href="#dashboard">← डैशबोर्ड</a></div>';
-  const register = route==='markets' ? bazaarRegisterPanel() : '';
-  root.innerHTML = pageHeader+register+'<section class="panel">'+body+'</section>';
+  root.innerHTML = pageHeader+(route==='markets' ? body : '<section class="panel">'+body+'</section>');
   if (route==='markets') bindBazaarRegister();
   if (isMarketPage) startDashboardClock();
   document.querySelector('#deposit-return-auth')?.addEventListener('submit',event=>submit(event,async ({password})=>{
