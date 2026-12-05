@@ -194,3 +194,6 @@ label{display:grid;gap:6px;margin-bottom:12px}input,select{min-width:0}form{disp
   #management-nav .brand{gap:4px}
   #management-nav .brand img{width:23px}
 }
+
+.market-summary{margin-bottom:18px}
+.market-summary .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}

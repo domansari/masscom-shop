@@ -220,6 +220,38 @@ function chartPanel(title, rows, format, bar=false) {
       (bar?'<svg class="rent-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="6" fill="#334155"/><rect width="'+value/max*100+'" height="6" fill="'+color+'"/></svg>':
       '<svg class="rent-swatch" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="5" fill="'+color+'"/></svg>')+'</li>').join('')+'</ul></section>';
 }
+function collectionMetrics(current) {
+  const collected = prefix => ledger.payments.filter(p=>p.paid_on.startsWith(prefix)).reduce((sum,p)=>sum+p.amount,0);
+  return [['आज की वसूली',collected(ledger.today)],['इस महीने की वसूली',collected(current)]];
+}
+function renderMetrics(metrics) {
+  return metrics.map(([name,value])=>'<div class="metric">'+name+'<strong>'+money(value)+'</strong></div>').join('');
+}
+function dashboardHero(title) {
+  return '<div class="hero dashboard-hero"><img class="dashboard-logo" src="/dashboard-logo.png" width="713" height="515" alt="लोगो"><div><h1>'+title+'</h1><p>मासकॉम इन्फोटेक सॉल्यूशंस</p></div>'+
+      '<div class="dashboard-clock"><svg viewBox="0 0 80 80" aria-hidden="true"><circle class="clock-face" cx="40" cy="40" r="37"/>'+
+      Array.from({length:12},(_,i)=>'<line class="clock-tick" x1="40" y1="8" x2="40" y2="'+(i%3===0?14:11)+'" transform="rotate('+i*30+' 40 40)"/>').join('')+
+      '<line id="clock-hour" class="clock-hour" x1="40" y1="40" x2="40" y2="22"/>'+
+      '<line id="clock-minute" class="clock-minute" x1="40" y1="40" x2="40" y2="15"/>'+
+      '<line id="clock-second" class="clock-second" x1="40" y1="46" x2="40" y2="13"/>'+
+      '<circle class="clock-pin" cx="40" cy="40" r="3"/></svg><time id="date"></time></div></div>';
+}
+function startDashboardClock() {
+  const hands = ['hour','minute','second'].map(name=>document.querySelector('#clock-'+name));
+  const date = document.querySelector('#date');
+  const tick = ()=>{
+    const now = new Date();
+    const parts = Object.fromEntries(clockFormat.formatToParts(now).map(({type,value})=>[type,Number(value)]));
+    const {hour,minute,second} = parts;
+    const angles = [hour*30+minute/2,minute*6+second/10,second*6];
+    hands.forEach((hand,i)=>hand.setAttribute('transform','rotate('+angles[i]+' 40 40)'));
+    date.textContent = dateFormat.format(now);
+    date.dateTime = now.toISOString();
+    date.title = clockFormat.format(now)+' IST';
+  };
+  tick();
+  clock = setInterval(tick,1000);
+}
 function render(error = '') {
   clearInterval(clock);
   logout.hidden = !ledger;
@@ -522,8 +554,7 @@ function render(error = '') {
       p.items.map(paymentPeriod).join(' · '),money(p.amount),escape(methods[p.method]),escape(p.transaction_id || '—'),escape(p.receipt_number || '—'),action('edit-receipt',p.id,'रसीद संपादित करें','edit')+' '+action('print',p.id,'प्रिंट करें')
     ]));
   } else {
-    const collected = prefix => ledger.payments.filter(p=>p.paid_on.startsWith(prefix)).reduce((sum,p)=>sum+p.amount,0);
-    const metrics = [['आज की वसूली',collected(ledger.today)],['इस महीने की वसूली',collected(current)],
+    const metrics = [...collectionMetrics(current),
       ['पिछले महीनों का बकाया',overdue()],['इस महीने का बाकी किराया',rentRows(current).reduce((sum,r)=>sum+r.balance,0)]];
     const blocked = activeShops().filter(s=>s.is_blocked).length;
     const rentable = activeShops().filter(s=>!s.is_blocked);
@@ -547,43 +578,31 @@ function render(error = '') {
     ],money);
     const cards = [['किरायेदार प्रबंधन','किरायेदार जोड़ें, आवंटन करें, संदेश भेजें','♙','tenants'],
       ['मासिक किराया','किराया जमा करें और बकाया देखें','₹','rent'],['किराये की रसीदें','भुगतान देखें और रसीद प्रिंट करें','▤','receipts']];
-    root.innerHTML = '<div class="hero dashboard-hero"><img class="dashboard-logo" src="/dashboard-logo.png" width="713" height="515" alt="लोगो"><div><h1>दुकान किराया प्रबंधन</h1><p>मासकॉम इन्फोटेक सॉल्यूशंस</p></div>'+
-      '<div class="dashboard-clock"><svg viewBox="0 0 80 80" aria-hidden="true"><circle class="clock-face" cx="40" cy="40" r="37"/>'+
-      Array.from({length:12},(_,i)=>'<line class="clock-tick" x1="40" y1="8" x2="40" y2="'+(i%3===0?14:11)+'" transform="rotate('+i*30+' 40 40)"/>').join('')+
-      '<line id="clock-hour" class="clock-hour" x1="40" y1="40" x2="40" y2="22"/>'+
-      '<line id="clock-minute" class="clock-minute" x1="40" y1="40" x2="40" y2="15"/>'+
-      '<line id="clock-second" class="clock-second" x1="40" y1="46" x2="40" y2="13"/>'+
-      '<circle class="clock-pin" cx="40" cy="40" r="3"/></svg><time id="date"></time></div></div>'+
+    root.innerHTML = dashboardHero('दुकान किराया प्रबंधन')+
       '<section class="panel">'+toolbar('किराये का सारांश','<a href="#rent" class="button action-pay">किराया जमा करें</a>')+'<div class="metrics">'+
-      metrics.map(([name,value])=>'<div class="metric">'+name+'<strong>'+money(value)+'</strong></div>').join('')+'</div></section>'+
+      renderMetrics(metrics)+'</div></section>'+
       '<div class="rent-charts">'+charts+'</div>'+
       '<div class="grid dashboard-grid"><section class="card"><span class="icon" aria-hidden="true">▦</span><h2>मार्केट और दुकानें</h2>'+
       '<nav class="catalog-tabs" aria-label="मार्केट और दुकानें"><a class="button" href="#markets">मार्केट <strong>'+activeMarkets().length+'</strong></a>'+
       '<a class="button" href="#shops">दुकानें <strong>'+activeShops().length+'</strong></a></nav></section>'+cards.map(([title,description,icon,target])=>'<a class="card" href="#'+target+'"><span class="icon" aria-hidden="true">'+icon+'</span><h2>'+title+'</h2><p>'+description+'</p></a>').join('')+
       '</div>';
-    const hands = ['hour','minute','second'].map(name=>document.querySelector('#clock-'+name));
-    const date = document.querySelector('#date');
-    const tick = ()=>{
-      const now = new Date();
-      const parts = Object.fromEntries(clockFormat.formatToParts(now).map(({type,value})=>[type,Number(value)]));
-      const {hour,minute,second} = parts;
-      const angles = [hour*30+minute/2,minute*6+second/10,second*6];
-      hands.forEach((hand,i)=>hand.setAttribute('transform','rotate('+angles[i]+' 40 40)'));
-      date.textContent = dateFormat.format(now);
-      date.dateTime = now.toISOString();
-      date.title = clockFormat.format(now)+' IST';
-    };
-    tick();
-    clock = setInterval(tick,1000);
+    startDashboardClock();
     return;
   }
-  if (route==='markets' || route==='shops') {
+  const isMarketPage = route==='markets' || route==='shops';
+  if (isMarketPage) {
     const tabs = [['markets','मार्केट'],['shops','दुकानें']].map(([target,label])=>
       '<a class="button tenant-tab" href="#'+target+'"'+(route===target?' aria-current="page"':'')+'>'+label+'</a>'
     ).join('');
     body = '<nav class="tenant-tabs" aria-label="मार्केट और दुकानें">'+tabs+'</nav>'+body;
   }
-  root.innerHTML = '<div class="toolbar"><a class="button" href="#dashboard">← डैशबोर्ड</a></div><section class="panel">'+body+'</section>';
+  const pageHeader = isMarketPage
+    ? dashboardHero('बाज़ार प्रबंधन')+
+      '<section class="panel market-summary">'+toolbar('बाज़ार का सारांश')+
+      '<div class="metrics">'+renderMetrics(collectionMetrics(current))+'</div></section>'
+    : '<div class="toolbar"><a class="button" href="#dashboard">← डैशबोर्ड</a></div>';
+  root.innerHTML = pageHeader+'<section class="panel">'+body+'</section>';
+  if (isMarketPage) startDashboardClock();
   document.querySelector('#deposit-return-auth')?.addEventListener('submit',event=>submit(event,async ({password})=>{
     const id=event.currentTarget.dataset.id;
     await api('verify-admin',{password});
