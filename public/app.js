@@ -84,7 +84,17 @@ async function api(route,data) {
   const response = await fetch('/api/'+route,data === undefined ? {} : {
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
   });
-  const result = await response.json().catch(() => ({}));
+  const raw = await response.text();
+  let result = {};
+  if (raw) {
+    try { result = JSON.parse(raw); }
+    catch {
+      const serverMessage = response.status === 502
+        ? 'Cloudflare Function से HTTP 502 मिला। कुछ क्षण बाद फिर कोशिश करें।'
+        : 'सर्वर ने अमान्य response दिया (HTTP '+response.status+').';
+      throw Object.assign(new Error(serverMessage),{status:response.status});
+    }
+  }
   if (!response.ok) throw Object.assign(new Error(result.error || 'सर्वर से संपर्क नहीं हो सका। कृपया फिर कोशिश करें।'),{status:response.status});
   return result;
 }
