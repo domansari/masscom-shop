@@ -52,7 +52,7 @@ let authNotice = '';
 let tenantTab = 'tenants';
 let tenantDueMonth = '';
 let tenantDueRows = [];
-let messageStatus = '';
+let latestReminderReport = null;
 let receiptDateFilter = '';
 let receiptMonthFilter = '';
 let receiptSortBy = 'date';
@@ -1127,17 +1127,13 @@ function render(error = '') {
       String(index+1),escape(row.name),escape(formatMobile(row.phone)||'—'),
       row.shops.map(item=>escape(item.market)+' — दुकान '+escape(item.shop)+' ('+money(item.amount)+')').join('<br>'),
       money(row.total),
-      action(row.id?'tenant-payment':'payment',row.id || row.leaseId,'किराया जमा करें','pay')
+      action(row.id?'tenant-payment':'payment',row.id || row.leaseId,'किराया जमा करें','pay')+
+      ' <button type="button" class="action-message" data-action="send-rent-reminder" data-id="'+escape(row.id||row.leaseId)+'" data-kind="'+(row.id?'tenant':'lease')+'">WhatsApp भेजें</button>'
     ]));
-    const defaultersContent = toolbar('बकायेदार',dueMonthPicker+action('print-defaulters','','A4 PDF प्रिंट / डाउनलोड करें','print'))+
+    const defaultersContent = toolbar('बकायेदार',dueMonthPicker+action('print-defaulters','','A4 PDF प्रिंट / डाउनलोड करें','print')+' '+
+      (tenantDueRows.length?action('send-all-rent-reminders','','सभी को WhatsApp भेजें','message')+' ':'')+
+      action('show-rent-reminder-report','','WhatsApp रिपोर्ट','message'))+
       '<p>चुने गए माह तक जिन किरायेदारों का किराया बाकी है, उनकी सूची।</p>'+tenantDueTable();
-    const messageContent = toolbar('संदेश भेजें',dueMonthPicker)+
-      '<p role="status">'+escape(messageStatus || 'चुने गए माह तक बकाया रखने वाले किरायेदारों को rent_reminder_hi संदेश भेजें।')+'</p>'+
-      table(['किरायेदार','मोबाइल नंबर','मार्केट और दुकानें','कुल बकाया','संदेश'],tenantDueRows.map(row=>[
-        escape(row.name),escape(formatMobile(row.phone)||'—'),
-        row.shops.map(item=>escape(item.market)+' — दुकान '+escape(item.shop)+' ('+money(item.amount)+')').join('<br>'),
-        money(row.total),'<button type="button" class="action-message" data-action="send-rent-reminder" data-id="'+escape(row.id||row.leaseId)+'" data-kind="'+(row.id?'tenant':'lease')+'">संदेश भेजें</button>'
-      ]));
     const marketOrder = new Map(activeMarkets().map((market,index)=>[market.id,index]));
     const shopNumberOrder = new Intl.Collator('hi-IN',{numeric:true,sensitivity:'base'});
     const compareShops = (a,b) =>
@@ -1200,13 +1196,11 @@ function render(error = '') {
     body = '<nav class="tenant-tabs" aria-label="किरायेदार पेज">'+
       '<button type="button" class="tenant-tab" data-tenant-tab="tenants" aria-pressed="'+(tenantTab==='tenants')+'">किरायेदार</button>'+
       '<button type="button" class="tenant-tab" data-tenant-tab="defaulters" aria-pressed="'+(tenantTab==='defaulters')+'">बकायेदार</button>'+
-      '<button type="button" class="tenant-tab" data-tenant-tab="messages" aria-pressed="'+(tenantTab==='messages')+'">संदेश भेजें</button>'+
       '<button type="button" class="tenant-tab" data-tenant-tab="leases" aria-pressed="'+(tenantTab==='leases')+'">किरायेदारी का रिकॉर्ड</button>'+
       '<button type="button" class="tenant-tab" data-tenant-tab="deposits" aria-pressed="'+(tenantTab==='deposits')+'">सुरक्षा राशि</button>'+
       '</nav>'+
       '<section class="tenant-tab-panel"'+(tenantTab==='tenants'?'':' hidden')+'>'+tenantListContent+'</section>'+
       '<section class="tenant-tab-panel"'+(tenantTab==='defaulters'?'':' hidden')+'>'+defaultersContent+'</section>'+
-      '<section class="tenant-tab-panel"'+(tenantTab==='messages'?'':' hidden')+'>'+messageContent+'</section>'+
       '<section class="tenant-tab-panel"'+(tenantTab==='leases'?'':' hidden')+'>'+tenancyRecordContent+'</section>'+
       '<section class="tenant-tab-panel"'+(tenantTab==='deposits'?'':' hidden')+'>'+depositContent+'</section>';
   } else if (route === 'rent') {
@@ -1363,7 +1357,6 @@ function render(error = '') {
   document.querySelectorAll('[data-tenant-due-month]').forEach(select=>select.addEventListener('change',event=>{
     if (!event.target.value) return;
     tenantDueMonth=event.target.value;
-    messageStatus='';
     render();
     document.querySelector('[data-tenant-due-month]')?.focus();
   }));
@@ -1447,19 +1440,15 @@ root.addEventListener('click',async event=>{
     marketFilter=id;
     location.hash='shops';
   }
-  if (name==='send-rent-reminder') {
-    const row=tenantDueRows.find(item=>(button.dataset.kind==='tenant'?item.id:item.leaseId)===id);
-    if (!row) return;
-    confirmShopWhatsApp({
-      description:row.name+' · बकाया '+money(row.total),
-      phone:row.phone,
-      send:phone=>api('send-rent-reminder',{id,kind:button.dataset.kind,as_of:tenantDueMonth,phone}),
-      done:()=>{
-        messageStatus='Meta ने बकाया संदेश स्वीकार किया। WhatsApp पर पहुँचने की पुष्टि बाकी है।';
-        modal.close();
-        render();
-      }
-    });
+  if (name==='show-rent-reminder-report') {
+    if (latestReminderReport) showReminderReport(latestReminderReport);
+    else showWhatsAppResponse('WhatsApp रिपोर्ट','इस सत्र में अभी कोई बकाया संदेश नहीं भेजा गया है।');
+    return;
+  }
+  if (name==='send-rent-reminder' || name==='send-all-rent-reminders') {
+    const rows=name==='send-all-rent-reminders'?tenantDueRows:
+      tenantDueRows.filter(item=>(button.dataset.kind==='tenant'?item.id:item.leaseId)===id);
+    if (rows.length) sendRentReminderBatch(rows,tenantDueMonth);
     return;
   }
   if (name==='deposit-details') {
@@ -1738,16 +1727,99 @@ function rentReceiptMarkup(receipt) {
     '<div class="rent-receipt-signature"><span aria-hidden="true"></span><b>हस्ताक्षर प्राप्तकर्ता</b></div>'+
     '<div class="rent-receipt-signature"><small>हस्ताक्षर</small><span aria-hidden="true"></span><b>अब्दुल मालिक अंसारी</b></div></footer></article>';
 }
+function showWhatsAppResponse(title,message,back) {
+  modal.innerHTML='<h2>'+escape(title)+'</h2><p role="status">'+escape(message)+'</p>'+
+    '<div class="toolbar">'+(back?'<button type="button" data-wa-back>रसीद देखें</button>':'')+
+    '<button type="button" data-wa-close>बंद करें</button></div>';
+  modal.querySelector('[data-wa-close]').onclick=()=>modal.close();
+  if (back) modal.querySelector('[data-wa-back]').onclick=back;
+  if (!modal.open) modal.showModal();
+}
+function updateReminderReport(report) {
+  const panel=report.panel;
+  if (!panel?.isConnected) return;
+  const rows=report.rows;
+  const accepted=rows.filter(row=>row.messageId);
+  const delivered=accepted.filter(row=>['delivered','read'].includes(row.delivery)).length;
+  const failed=rows.filter(row=>row.error||row.delivery==='failed').length;
+  panel.innerHTML='<p role="status">कुल '+rows.length+' · Meta ने स्वीकार किए '+accepted.length+
+    ' · पहुँचे '+delivered+' · असफल '+failed+
+    ' · डिलीवरी पुष्टि बाकी '+accepted.filter(row=>!['delivered','read','failed'].includes(row.delivery)).length+
+    ' · भेजने बाकी '+rows.filter(row=>!row.messageId&&!row.error).length+'</p>'+
+    (report.note?'<p>'+escape(report.note)+'</p>':'')+
+    table(['किरायेदार','सर्वर जवाब','डिलीवरी'],rows.map(row=>[
+      escape(row.name),escape(row.error|| (row.messageId?'HTTP '+(row.http||200)+' · स्वीकार · '+row.messageId:'भेजने की कतार में')),
+      escape(({sent:'भेजा गया',delivered:'पहुँचा',read:'पढ़ा गया',failed:'असफल'+(row.code?' · Meta '+row.code:'')})[row.delivery]||'—')
+    ]));
+}
+async function refreshReminderReport(report) {
+  if (report.refreshing) return;
+  const ids=report.rows.filter(row=>row.messageId).map(row=>row.messageId);
+  if (!ids.length) return;
+  report.refreshing=true;
+  try {
+    for (let i=0;i<ids.length;i+=80) {
+      const result=await api('whatsapp-delivery',{ids:ids.slice(i,i+80)});
+      report.note=result.webhook_configured?'':'डिलीवरी की पुष्टि के लिए Meta webhook सेटअप बाकी है।';
+      const statuses=new Map(result.statuses.map(item=>[item.message_id,item]));
+      for (const row of report.rows) {
+        const match=statuses.get(row.messageId);
+        if (match) {row.delivery=match.status;row.code=match.error_code;}
+      }
+    }
+  } catch(error) {
+    report.note='डिलीवरी स्थिति अपडेट नहीं हुई। '+error.message;
+  } finally {
+    report.refreshing=false;
+    updateReminderReport(report);
+  }
+}
+function showReminderReport(report) {
+  modal.innerHTML='<h2>बकाया WhatsApp रिपोर्ट</h2><div data-wa-report></div>'+
+    '<div class="toolbar"><button type="button" data-wa-refresh>डिलीवरी स्थिति अपडेट करें</button>'+
+    '<button type="button" data-wa-close>बंद करें</button></div>';
+  const panel=modal.querySelector('[data-wa-report]');
+  report.panel=panel;
+  modal.querySelector('[data-wa-refresh]').onclick=()=>refreshReminderReport(report);
+  modal.querySelector('[data-wa-close]').onclick=()=>modal.close();
+  if (!modal.open) modal.showModal();
+  updateReminderReport(report);
+  void refreshReminderReport(report);
+  const poll=()=>{
+    if (!modal.open || report.panel!==panel || !panel.isConnected) return;
+    if (!report.sending && !report.rows.some(row=>row.messageId && !['delivered','read','failed'].includes(row.delivery))) return;
+    refreshReminderReport(report).finally(()=>setTimeout(poll,5000));
+  };
+  setTimeout(poll,5000);
+}
+async function sendRentReminderBatch(rows,asOf) {
+  if (latestReminderReport?.sending) {showReminderReport(latestReminderReport);return;}
+  const report={rows:rows.map(row=>({id:row.id||row.leaseId,kind:row.id?'tenant':'lease',name:row.name})),sending:true};
+  latestReminderReport=report;
+  showReminderReport(report);
+  for (const row of report.rows) {
+    try {
+      const result=await api('send-rent-reminder',{id:row.id,kind:row.kind,as_of:asOf});
+      row.messageId=result.message_id;
+      row.http=result.http_status;
+    } catch(error) {
+      row.error=(error.status?'HTTP '+error.status+' · ':'')+error.message;
+    }
+    updateReminderReport(report);
+  }
+  report.sending=false;
+  void refreshReminderReport(report);
+}
 function confirmShopWhatsApp({description,phone,send,done,back}) {
   modal.innerHTML='<h2>WhatsApp नंबर की पुष्टि करें</h2><form><p>'+escape(description)+'</p>'+
     '<label>मोबाइल नंबर (+91)<input name="phone" type="tel" inputmode="numeric" autocomplete="off" required pattern="[1-9][0-9]{9}" maxlength="10" value="'+
     escape(String(phone||'').replace(/\D/g,'').slice(-10))+'"></label>'+
     '<p class="error" role="alert"></p><div class="toolbar"><button type="button">रद्द करें</button>'+
-    '<button type="submit" class="primary">पुष्टि करके भेजें</button></div></form>';
+    '<button type="submit" class="primary">पुष्टि करके भेजें</button> <button type="button" data-wa-close>बंद करें</button></div></form>';
   modal.querySelector('button[type=button]').onclick=back??(()=>modal.close());
+  modal.querySelector('[data-wa-close]').onclick=()=>modal.close();
   modal.querySelector('form').onsubmit=event=>submit(event,async ({phone})=>{
-    await send(phone);
-    done();
+    done(await send(phone));
   });
   if (!modal.open) modal.showModal();
   modal.querySelector('input').focus();
@@ -1921,11 +1993,12 @@ function openRentReceipt(id,confirmOnSave=false) {
       let pdf;
       try {pdf=await rentReceiptPdfPayload(markup);}
       catch {throw new Error('WhatsApp के लिए रसीद PDF तैयार नहीं हुई। फिर कोशिश करें।');}
-      await api('send-rent-receipt',{id,phone,requestId,pdf});
+      return api('send-rent-receipt',{id,phone,requestId,pdf});
     },
-    done:()=>{
+    done:result=>{
       requestId=crypto.randomUUID();
-      draw('Meta ने PDF सहित WhatsApp रसीद स्वीकार की। पहुँचने की पुष्टि बाकी है।');
+      showWhatsAppResponse('रसीद WhatsApp सर्वर जवाब',
+        'HTTP '+(result.http_status||200)+' · PDF सहित रसीद स्वीकार हुई · संदेश आईडी '+result.message_id,()=>draw());
     },
     back:()=>draw()
   });

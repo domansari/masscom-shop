@@ -379,6 +379,11 @@ function webhookResponse(body,status=200) {
   return new Response(body,{status,headers:{'Cache-Control':'no-store','Content-Type':'text/plain; charset=utf-8','X-Content-Type-Options':'nosniff'}});
 }
 
+async function ensureWhatsAppDelivery(db) {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS whatsapp_delivery (
+    message_id TEXT PRIMARY KEY, status TEXT NOT NULL, rank INTEGER NOT NULL, error_code TEXT
+  )`).run();
+}
 export async function onRequest({request,env}) {
   const url = new URL(request.url);
   const route = url.pathname.slice(5);
@@ -417,6 +422,19 @@ export async function onRequest({request,env}) {
             updates.push(status);
             console.log('WhatsApp delivery status',JSON.stringify(status));
           }
+        }
+      }
+      const ranks={sent:1,failed:2,delivered:3,read:4};
+      const known=updates.filter(item=>item.message_id && Object.hasOwn(ranks,item.status));
+      if (known.length) {
+        if (!db) return webhookResponse('Database unavailable',503);
+        await ensureWhatsAppDelivery(db);
+        for (let i=0;i<known.length;i+=50) {
+          await db.batch(known.slice(i,i+50).map(item=>db.prepare(`
+            INSERT INTO whatsapp_delivery(message_id,status,rank,error_code) VALUES(?,?,?,?)
+            ON CONFLICT(message_id) DO UPDATE SET status=excluded.status,rank=excluded.rank,error_code=excluded.error_code
+            WHERE excluded.rank>=whatsapp_delivery.rank`)
+            .bind(item.message_id,item.status,ranks[item.status],item.errors[0]?.code?String(item.errors[0].code):null)));
         }
       }
       return webhookResponse('EVENT_RECEIVED');
@@ -667,7 +685,18 @@ export async function onRequest({request,env}) {
       }
       await db.prepare('UPDATE rent_receipt_whatsapp_requests SET message_id=? WHERE id=?')
         .bind(result.messages[0].id,data.requestId).run();
-      return send({accepted:true,message_id:result.messages[0].id});
+      return send({accepted:true,message_id:result.messages[0].id,http_status:response.status});
+    }
+    if (method === 'POST' && route === 'whatsapp-delivery') {
+      if (!Array.isArray(data.ids) || !data.ids.length || data.ids.length>80 ||
+          !data.ids.every(id=>typeof id==='string' && /^wamid\.[\w=+/-]{1,230}$/.test(id))) {
+        return send({error:'WhatsApp संदेश आईडी अमान्य है।'},400);
+      }
+      await ensureWhatsAppDelivery(db);
+      const ids=[...new Set(data.ids)];
+      const {results}=await db.prepare('SELECT message_id,status,error_code FROM whatsapp_delivery WHERE message_id IN ('+
+        ids.map(()=>'?').join(',')+')').bind(...ids).all();
+      return send({statuses:results,webhook_configured:Boolean(env.WHATSAPP_APP_SECRET && env.WHATSAPP_WEBHOOK_VERIFY_TOKEN)});
     }
     if (method === 'POST' && route === 'send-rent-reminder') {
       const asOf=text(data.as_of,7);
@@ -710,8 +739,8 @@ export async function onRequest({request,env}) {
         }
       }
       if (!targetTenant || !leases.length) return send({error:'इस किरायेदार के लिए बकाया रिकॉर्ड नहीं मिला।'},404);
-      const phone=tenantPhone(data.phone);
-      if (!/^\d{10}$/.test(phone) || /^0{10}$/.test(phone)) return send({error:'किरायेदार का सही 10 अंकों का मोबाइल नंबर दर्ज करें।'},400);
+      const phone=tenantPhone(targetTenant.phone);
+      if (!/^[1-9]\d{9}$/.test(phone)) return send({error:'किरायेदार का सही 10 अंकों का मोबाइल नंबर दर्ज करें।'},400);
       const duePeriods=new Map();
       const dueShops=[];
       for (const lease of leases) {
@@ -760,9 +789,9 @@ export async function onRequest({request,env}) {
       console.log('WhatsApp rent reminder API result',JSON.stringify({http_status:response.status,message_id:result.messages?.[0]?.id||null,error_code:result.error?.code||null,error_subcode:result.error?.error_subcode||null,error_type:result.error?.type||null,error_message:result.error?.message||null}));
       if (!response.ok || result.error || !result.messages?.[0]?.id) {
         console.error('WhatsApp rent reminder rejected',response.status,result.error?.code||'unknown');
-        return send({error:'WhatsApp संदेश नहीं भेजा गया। नंबर, template approval और API access token जाँचें।'},502);
+        return send({error:'WhatsApp ने अनुरोध स्वीकार नहीं किया। HTTP '+response.status+(result.error?.code?' · Meta '+result.error.code:'')+'।'},502);
       }
-      return send({ok:true,message_id:result.messages[0].id});
+      return send({ok:true,message_id:result.messages[0].id,http_status:response.status});
     }
     if (method === 'POST' && route === 'markets') {
       const name = text(data.name,120).normalize('NFC');
