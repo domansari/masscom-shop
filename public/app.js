@@ -767,10 +767,10 @@ function shopBackupPanel() {
     '<p id="bazaar-backup-status" role="status"></p></section>'+
     '<section class="metric"><h3>Windows ऑफलाइन</h3>'+
     (offline?'<p>यह रजिस्टर इस PC पर सेव हो रहा है। इंटरनेट मिलने पर ऑनलाइन रिकॉर्ड से सिंक करें।</p>'+
-      '<button type="button" id="shop-sync">सिंक्रोनाइज़ करें</button> <a class="button" href="https://shop.masscom.co.in/#shop-backup">ऑनलाइन Shop खोलें</a>':
+      '<button type="button" id="shop-sync">सिंक्रोनाइज़ करें</button>':
       '<p>पहली बार Windows Setup इंस्टॉल करें। पुराने रिकॉर्ड लाने के लिए पूरा PC बैकअप ऑफलाइन ऐप में रिस्टोर करें।</p>'+
       '<a class="button" href="https://github.com/domansari/masscom-shop/actions/workflows/shop-windows.yml">Windows Setup</a> '+
-      '<a class="button" href="'+shopOfflineUrl+'#shop-backup">ऑफलाइन ऐप खोलें</a> <p>सिंक Windows ऐप के बैकअप टैब से शुरू करें।</p>')+
+      '<p>सिंक Windows ऐप के बैकअप टैब से शुरू करें।</p>')+
     '</section></div></section>';
 }
 function shopBackupDialog(title,description,file,action,label) {
@@ -811,18 +811,23 @@ async function bindShopBackup() {
       '<p>दोनों ऐप के एडमिन पासवर्ड भरें। पहली बार ऑनलाइन रिकॉर्ड PC पर लाने से पहले PC का बैकअप डाउनलोड कर लें।</p>'+
       '<label>PC एडमिन पासवर्ड<input name="password" type="password" minlength="8" maxlength="20" required></label>'+
       '<label>ऑनलाइन एडमिन पासवर्ड<input name="onlinePassword" type="password" minlength="8" maxlength="20" required></label>'+
-      '<label class="checkbox-label"><input name="initialPull" type="checkbox">पहली सिंक में PC रिकॉर्ड को ऑनलाइन रिकॉर्ड से बदलें</label>'+
+      '<label>सिंक का तरीका<select name="syncMode">'+
+      '<option value="sync">ऑनलाइन और PC की सामान्य सिंक</option>'+
+      '<option value="bazaar">PC में सिर्फ़ छूटी बाज़ार एंट्रियाँ जोड़ें</option>'+
+      '<option value="first">पहली पूरी सिंक: PC रिकॉर्ड ऑनलाइन से बदलें</option></select></label>'+
       '<p class="error" role="alert"></p><div class="toolbar"><button type="button">रद्द करें</button>'+
       '<button type="submit" class="primary">सिंक करें</button></div></form>';
     modal.querySelector('button[type=button]').onclick=()=>modal.close();
-    modal.querySelector('form').onsubmit=event=>submit(event,async ({password,onlinePassword,initialPull})=>{
-      const result=await api('shop-backup?action=sync',{password,onlinePassword,initialPull:initialPull==='on'});
+    modal.querySelector('form').onsubmit=event=>submit(event,async ({password,onlinePassword,syncMode})=>{
+      if (syncMode==='first' && !window.confirm('ऑनलाइन रिकॉर्ड PC के मौजूदा रिकॉर्ड की जगह लेंगे। जारी रखें?')) return;
+      const result=await api('shop-backup?action=sync',{password,onlinePassword,initialPull:syncMode==='first',bazaarOnly:syncMode==='bazaar'});
       modal.close();
       bazaarRows=undefined;
       bazaarSummary=undefined;
       await load();
       const status=document.querySelector('#shop-backup-status');
-      if (status) status.textContent={
+      if (status) status.textContent=syncMode==='bazaar'?
+        'बाज़ार की '+result.inserted+' एंट्रियाँ जोड़ी गईं। '+result.skipped+' पहले से मौजूद थीं।':{
         pulled:'ऑनलाइन रिकॉर्ड इस PC पर आ गए।',
         pushed:'PC के बदलाव ऑनलाइन सेव हो गए।',
         'up-to-date':'ऑनलाइन और PC रिकॉर्ड पहले से एक जैसे हैं।'
@@ -905,10 +910,12 @@ async function bindShopBackup() {
 
 function render(error = '') {
   clearInterval(clock);
-  document.querySelector('#shop-local-badge').hidden=!shopIsOffline;
   const modeLink=document.querySelector('#shop-mode-link');
   modeLink.href=shopIsOffline?'https://shop.masscom.co.in/#shop-backup':shopOfflineUrl+'#shop-backup';
-  modeLink.textContent=shopIsOffline?'ऑनलाइन मोड':'ऑफलाइन मोड';
+  modeLink.textContent=shopIsOffline?'ऑफलाइन':'ऑनलाइन';
+  modeLink.classList.toggle('shop-mode-offline',shopIsOffline);
+  modeLink.title=shopIsOffline?'ऑनलाइन Shop खोलें':'ऑफलाइन Shop खोलें';
+  modeLink.setAttribute('aria-label',modeLink.textContent+' मोड · '+modeLink.title);
   modeLink.hidden=!ledger && !shopIsOffline;
   logout.hidden = !ledger;
   loginBrand.hidden = Boolean(ledger);

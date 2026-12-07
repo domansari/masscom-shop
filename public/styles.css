@@ -384,4 +384,5 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fb
 #shop-drive-files select{width:100%;margin-top:6px}
 #bazaar-backup-tab{font-size:1.1rem;line-height:1.15}
 
-#shop-local-badge{border:1px solid #6ee7b7;border-radius:5px;padding:4px 6px;color:#a7f3d0;font-size:.78rem;white-space:nowrap}
+#shop-mode-link{background:#166534;border-color:#6ee7a8;color:#fff;font-weight:700;white-space:nowrap}
+#shop-mode-link.shop-mode-offline{background:#a82434;border-color:#f0919b;color:#fff}

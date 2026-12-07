@@ -520,7 +520,8 @@ export async function onRequest({request,env}) {
     if (route==='bazaar-register') return await bazaarRegister(db,method,data,url.searchParams,request);
     if (route==='shop-backup') {
       await ensureBackupTables(db);
-      return await shopBackupRoute({db,env,request,url,data,verify:password=>verifyPassword(db,request,password)});
+      return await shopBackupRoute({db,env,request,url,data,verify:password=>verifyPassword(db,request,password),
+        mergeBazaar:backup=>importBazaarBackup(db,backup,request,data.password)});
     }
     if (method === 'POST' && route === 'logout') {
       await db.prepare('DELETE FROM sessions WHERE id=?').bind(id).run();

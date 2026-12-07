@@ -32,7 +32,7 @@ try {
       if ($env:SHOP_LOCAL_PASSWORD.Length -lt 8 -or $env:SHOP_LOCAL_PASSWORD.Length -gt 20) { throw 'Password must contain 8 to 20 characters.' }
     }
     try {
-      $process = Start-Process -PassThru -FilePath $runtime -ArgumentList ('"{0}"' -f $server) -WindowStyle Hidden -RedirectStandardError (Join-Path $data 'server-error.log') -RedirectStandardOutput (Join-Path $data 'server.log')
+      $process = Start-Process -PassThru -FilePath $runtime -ArgumentList ('--use-system-ca "{0}"' -f $server) -WindowStyle Hidden -RedirectStandardError (Join-Path $data 'server-error.log') -RedirectStandardOutput (Join-Path $data 'server.log')
     } finally { Remove-Item Env:SHOP_LOCAL_PASSWORD -ErrorAction SilentlyContinue }
     for ($attempt=0; $attempt -lt 40; $attempt++) {
       if ((Test-Shop) -or $process.HasExited) { break }
