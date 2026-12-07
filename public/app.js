@@ -331,13 +331,14 @@ function bazaarPeriodChart(summary,range) {
   const axis=highest/span*100;
   const colors=['#60a5fa','#34d399','#fb923c','#c084fc','#f472b6','#facc15','#22d3ee'];
   return '<figure class="bazaar-period-chart"><figcaption>पखवाड़े की दैनिक वसूली <small>खर्च घटाकर</small></figcaption>'+
-    '<ul style="--axis:'+axis+'%">'+dates.map((date,i)=>{
+    '<ul>'+dates.map((date,i)=>{
       const amount=amounts[i];
       const height=Math.abs(amount)/span*100;
       const top=axis-(amount>0?height:0);
-      const sign=amount<0?' bazaar-negative':'';
-      return '<li><strong>'+money(amount)+'</strong><div class="bazaar-bar-plot" aria-hidden="true">'+
-        '<i class="bazaar-chart-bar'+sign+'" style="--top:'+top+'%;--height:'+height+'%;--bar:'+colors[i%colors.length]+'"></i></div>'+
+      const baseline=Math.max(1,Math.min(99,axis));
+      return '<li><strong>'+money(amount)+'</strong><svg class="bazaar-bar-plot" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">'+
+        '<line x1="0" x2="100" y1="'+baseline+'" y2="'+baseline+'" stroke="#64748b" vector-effect="non-scaling-stroke"></line>'+
+        '<rect class="bazaar-chart-bar" x="20" y="'+top+'" width="60" height="'+height+'" rx="3" fill="'+colors[i%colors.length]+'"></rect></svg>'+
         '<time datetime="'+date+'" title="'+bazaarDateLabel(date)+'">'+bazaarDateLabel(date).slice(0,5)+'</time></li>';
     }).join('')+'</ul></figure>';
 }

@@ -324,12 +324,4 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fb
 }
 .bazaar-period-chart li{flex:1 0 62px;text-align:center;padding:2px 3px;color:#e2e8f0;font-size:.68rem}
 .bazaar-period-chart time{font:inherit}
-.bazaar-bar-plot{position:relative;height:54px}
-.bazaar-bar-plot::before{
-  content:'';position:absolute;top:clamp(0px,var(--axis),calc(100% - 1px));inset-inline:0;border-top:1px solid #64748b
-}
-.bazaar-chart-bar{
-  position:absolute;top:var(--top);height:var(--height);inset-inline:20%;
-  border-radius:3px 3px 0 0;background:var(--bar)
-}
-.bazaar-chart-bar.bazaar-negative{border-radius:0 0 3px 3px}
+.bazaar-bar-plot{display:block;width:100%;height:54px}
