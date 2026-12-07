@@ -357,18 +357,20 @@ function bazaarRegisterPanel() {
   if (bazaarError) return start+'<button id="bazaar-retry">फिर कोशिश करें</button></section>';
   if (!bazaarRows || bazaarLoading) return start+'<p role="status">बाज़ार की पंक्तियाँ लोड हो रही हैं…</p></section>';
   const dates=bazaarDates(range);
+  const dateClass=date=>[2,6].includes(new Date(date).getUTCDay())?' class="bazaar-highlight"':'';
   const backupControls='<div class="bazaar-backup">'+
-    '<button type="button" id="bazaar-csv">Excel के लिए CSV</button>'+
+    '<button type="button" id="bazaar-csv">दिख रही शीट का CSV</button>'+
+    '<button type="button" id="bazaar-template">CSV इम्पोर्ट टेम्पलेट</button>'+
     '<button type="button" id="bazaar-export">JSON बैकअप डाउनलोड</button>'+
     '<button type="button" id="bazaar-import">CSV / JSON इम्पोर्ट</button>'+
     '<p id="bazaar-backup-status" role="status"></p></div>';
   const subtotal=(label,group)=>'<tr class="bazaar-total"><th scope="row" colspan="3">'+label+'</th>'+
-    [...dates,'total'].map(date=>'<td data-bazaar-total="'+group+':'+date+'"></td>').join('')+'<td></td></tr>';
+    [...dates,'total'].map(date=>'<td'+dateClass(date)+' data-bazaar-total="'+group+':'+date+'"></td>').join('')+'<td></td></tr>';
   const renderRow=(row,index)=>{
     const limits=row.section==='expense'?'min="-1000000000" max="0"':'min="0" max="1000000000"';
     const amounts=dates.map(date=>{
       const paise=row.amounts.get(row.id+':'+date);
-      return '<td><input type="number" step="0.01" '+limits+' data-bazaar-date="'+date+
+      return '<td'+dateClass(date)+'><input type="number" step="0.01" '+limits+' data-bazaar-date="'+date+
         '" aria-label="'+escape(row.name+' · '+bazaarDateLabel(date))+'" value="'+(paise==null?'':paise/100)+'"></td>';
     }).join('');
     return '<tr data-bazaar-section="'+row.section+'" data-bazaar-id="'+row.id+'"><td>'+
@@ -378,7 +380,7 @@ function bazaarRegisterPanel() {
       '" title="संपादित करें">✎</button></td></tr>';
   };
   const group=section=>bazaarRows.filter(row=>row.section===section).map(renderRow).join('');
-  const headings=dates.map(date=>'<th scope="col">'+bazaarWeekday.format(new Date(date))+
+  const headings=dates.map(date=>'<th'+dateClass(date)+' scope="col">'+bazaarWeekday.format(new Date(date))+
     '<br><time datetime="'+date+'">'+bazaarDateLabel(date).slice(0,5)+'</time></th>').join('');
   return start+'<div class="table" tabindex="0" aria-label="बाज़ार वसूली की तालिका"><table><colgroup><col class="bazaar-col-section"><col class="bazaar-col-index"><col class="bazaar-col-name">'+
     '<col span="'+dates.length+'"><col class="bazaar-col-total"><col class="bazaar-col-action"></colgroup><thead><tr>'+
@@ -406,63 +408,99 @@ function editBazaarRow(row) {
   });
   modal.showModal();
 }
-function downloadBazaarFile(content,type,extension) {
+function downloadBazaarFile(content,type,extension,prefix='bazaar') {
   const url=URL.createObjectURL(new Blob([content],{type}));
   const link=document.createElement('a');
   link.href=url;
-  link.download='bazaar-'+ledger.today+'.'+extension;
+  link.download=prefix+'-'+ledger.today+'.'+extension;
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-const bazaarCsvHeading='तारीख,भाग,पंक्ति आईडी,नाम,राशि';
-function bazaarBackupCsv(backup) {
-  const rows=new Map(backup.rows.map(row=>[row.id,row]));
-  const csvName=name=>'"'+(/^\s*[=+\-@]/.test(name)?"'":'')+name.replaceAll('"','""')+'"';
-  const populated=new Set(backup.entries.map(entry=>entry.row_id));
-  const placeholders=backup.rows.filter(row=>!populated.has(row.id)).map(row=>({row_id:row.id,entry_date:'',paise:null}));
-  return '\uFEFF'+[bazaarCsvHeading,...[...backup.entries,...placeholders].map(entry=>{
-    const row=rows.get(entry.row_id);
-    return [entry.entry_date,row.section==='expense'?'E':row.section,row.id,csvName(row.name),entry.paise===null?'':(entry.paise/100).toFixed(2)].join(',');
-  })].join('\r\n');
+const bazaarWideHeading=['भाग','क्रम सं.','नाम'];
+const bazaarLegacyHeading=['तारीख','भाग','पंक्ति आईडी','नाम','राशि'];
+const bazaarCsvDate=/^\d{4}-\d{2}-\d{2}$/;
+const bazaarCsvAmount=/^-?\d+(?:\.\d{1,2})?$/;
+const bazaarUnsafeCsvName=/^\s*[=+\-@]/;
+function bazaarSheetCsv(panel,template) {
+  const dates=bazaarDates(bazaarRange);
+  const quote=value=>'"'+String(value).replaceAll('"','""')+'"';
+  const records=[[...bazaarWideHeading,...dates,'टोटल']];
+  for (const row of panel.querySelectorAll('tbody tr, tfoot tr')) {
+    const totals=[...row.querySelectorAll('[data-bazaar-total], [data-row-total]')];
+    const values=totals.map(cell=>template?'':cell.textContent);
+    if (row.matches('[data-bazaar-section]')) {
+      const name=row.cells[2].textContent;
+      records.push([row.cells[0].textContent,row.cells[1].textContent,
+        bazaarUnsafeCsvName.test(name)?"'"+name:name,
+        ...[...row.querySelectorAll('[data-bazaar-date]')].map(input=>template?'':input.value),...values]);
+    } else {
+      records.push(['','',row.cells[0].textContent,...values]);
+    }
+  }
+  return '\uFEFF'+records.map(record=>record.map(quote).join(',')).join('\r\n');
 }
-function readBazaarCsv(content) {
-  const invalid=()=>new Error('बाज़ार CSV के पाँच कॉलम, YYYY-MM-DD तारीख़ और राशि जाँचें।');
+function parseBazaarCsv(content) {
   const source=content.replace(/^\uFEFF/,'').trimEnd();
   const fields=/"((?:[^"]|"")*)"(?=,|\r?\n|$)|([^",\r\n]*)(?=,|\r?\n|$)/y;
-  const headerEnd=source.indexOf('\n');
-  if (source.split(/\r?\n/,1)[0]!==bazaarCsvHeading) throw invalid();
-  const rows=new Map();
-  const entries=[];
-  let offset=headerEnd<0?source.length:headerEnd+1;
+  const records=[];
+  let offset=0;
   while (offset<source.length) {
     const record=[];
-    for (let column=0;column<5;column++) {
+    do {
       fields.lastIndex=offset;
       const match=fields.exec(source);
-      if (!match) throw invalid();
+      if (!match) throw new Error('CSV फ़ाइल की पंक्तियाँ और कॉलम जाँचें।');
       record.push(match[1]===undefined?match[2]:match[1].replaceAll('""','"'));
-      offset=fields.lastIndex;
-      if (column===4) break;
-      if (source[offset++]!==',') throw invalid();
-    }
-    if (source[offset]==='\r') offset++;
-    if (offset<source.length && source[offset++]!=='\n') throw invalid();
-    const [date,part,id,safeName,amount]=record;
-    const rowId=Number(id);
+      offset=fields.lastIndex+1;
+    } while (source[offset-1]===',');
+    if (source[offset-1]==='\r') offset++;
+    records.push(record);
+  }
+  return records;
+}
+function readBazaarCsv(content) {
+  const [heading,...records]=parseBazaarCsv(content);
+  const legacy=heading?.join(',')===bazaarLegacyHeading.join(',');
+  const dates=legacy?[]:heading?.slice(3,-1);
+  const invalid=()=>new Error('बाज़ार CSV का हेडर, YYYY-MM-DD तारीख़ें और राशियाँ जाँचें।');
+  if (!legacy && (!dates?.length || heading.slice(0,3).join(',')!==bazaarWideHeading.join(',') ||
+      heading.at(-1)!=='टोटल' || dates.some(date=>!bazaarCsvDate.test(date)) ||
+      new Set(dates).size!==dates.length)) throw invalid();
+
+  const rows=new Map();
+  const entries=[];
+  const addEntry=(id,date,amount)=>{
+    if (!amount.trim()) return;
+    if (!bazaarCsvDate.test(date) || !bazaarCsvAmount.test(amount.trim())) throw invalid();
+    entries.push({entry_date:date,row_id:id,paise:Math.round(Number(amount)*100)});
+  };
+  for (const record of records) {
+    if (record.every(cell=>!cell.trim())) continue;
+    if (record.length!==heading.length) throw invalid();
+    const [part,index,safeName]=legacy?record.slice(1,4):record;
+    if (!legacy && !part) continue;
     const section=part==='E'?'expense':part;
-    const name=/^'\s*[=+\-@]/.test(safeName)?safeName.slice(1):safeName;
-    const previous=rows.get(rowId);
+    const name=safeName.startsWith("'")&&bazaarUnsafeCsvName.test(safeName.slice(1))?safeName.slice(1):safeName;
+    let id=Number(index);
+    if (!legacy) {
+      const sectionRows=bazaarRows.filter(row=>row.section===section);
+      const named=sectionRows.filter(row=>row.name===name);
+      const numbered=sectionRows[id-1];
+      const match=named.length===1?named[0]:index&&numbered?.name===name?numbered:null;
+      if (!match) throw new Error('बाज़ार में इस भाग और नाम की एक पंक्ति चाहिए। '+part+' · '+name);
+      id=match.id;
+    }
+    const previous=rows.get(id);
     if (previous && (previous.section!==section || previous.name!==name)) throw invalid();
-    rows.set(rowId,{id:rowId,section,name});
-    if (!date && !amount) continue;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^-?\d+(?:\.\d{1,2})?$/.test(amount)) throw invalid();
-    entries.push({entry_date:date,row_id:rowId,paise:Math.round(Number(amount)*100)});
+    rows.set(id,{id,section,name});
+    if (legacy) addEntry(id,record[0],record[4]);
+    else dates.forEach((date,i)=>addEntry(id,date,record[i+3]));
   }
   return {format:'masscom-bazaar-v1',rows:[...rows.values()],entries};
 }
 function importBazaarDialog() {
   modal.innerHTML='<h2>बाज़ार बैकअप इम्पोर्ट</h2><form>'+
-    '<p>बाज़ार की JSON बैकअप या CSV फ़ाइल चुनें। पुराने डेटा के लिए डाउनलोड किए गए CSV के कॉलम इस्तेमाल करें। पहले से भरी एंट्रियाँ सुरक्षित रहेंगी।</p>'+
+    '<p>बाज़ार की JSON बैकअप या CSV फ़ाइल चुनें। पुराने डेटा के लिए CSV इम्पोर्ट टेम्पलेट में तारीख़ और राशि भरें। पहले से भरी एंट्रियाँ सुरक्षित रहेंगी।</p>'+
     '<label>बैकअप फ़ाइल<input type="file" name="file" accept=".json,.csv,application/json,text/csv" required></label>'+
     '<p class="error" role="alert"></p><div class="toolbar"><button type="button">रद्द करें</button>'+
     '<button class="primary" type="submit">इम्पोर्ट करें</button></div></form>';
@@ -524,15 +562,19 @@ function bindBazaarRegister() {
     const results=await Promise.all(cells.filter(input=>pending.has(input) || input.value!==input.defaultValue || !input.validity.valid).map(saveCell));
     return results.every(Boolean);
   }
-  for (const [id,csv] of [['bazaar-csv',true],['bazaar-export',false]]) {
+  for (const id of ['bazaar-csv','bazaar-template','bazaar-export']) {
     const button=panel.querySelector('#'+id);
     button?.addEventListener('click',async ()=>{
       button.disabled=true;
       try {
         if (!await saveChanges()) return;
-        const backup=await api('bazaar-register?backup=1');
-        if (csv) downloadBazaarFile(bazaarBackupCsv(backup),'text/csv;charset=utf-8','csv');
-        else downloadBazaarFile(JSON.stringify(backup,null,2),'application/json','json');
+        if (id==='bazaar-export') {
+          const backup=await api('bazaar-register?backup=1');
+          downloadBazaarFile(JSON.stringify(backup,null,2),'application/json','json');
+        } else {
+          const template=id==='bazaar-template';
+          downloadBazaarFile(bazaarSheetCsv(panel,template),'text/csv;charset=utf-8','csv',template?'bazaar-template':'bazaar-sheet');
+        }
       } catch(failure) {
         error.textContent=failure.message;
       } finally {

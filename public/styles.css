@@ -195,28 +195,21 @@ label{display:grid;gap:6px;margin-bottom:12px}input,select{min-width:0}form{disp
   #management-nav .brand img{width:23px}
 }
 
-body:has(main > .bazaar-register){background:#fff;color:#17251d;color-scheme:light}
-body:has(main > .bazaar-register) > header{background:#185c37;color:#fff;border-color:#185c37}
-body:has(main > .bazaar-register) #market-nav{background:#fff;color:#185c37;border-color:#fff}
-main:has(> .bazaar-register){width:calc(100% - 24px);padding:8px 0 12px}
-main:has(> .bazaar-register) .dashboard-hero{margin-bottom:6px;gap:12px}
-main:has(> .bazaar-register) .dashboard-hero h1{font-size:clamp(1.15rem,3vw,1.5rem);margin:0}
-main:has(> .bazaar-register) .dashboard-logo{width:62px;mix-blend-mode:normal}
-main:has(> .bazaar-register) .dashboard-clock svg{width:40px}
-main:has(> .bazaar-register) .dashboard-clock time{color:#33473d}
-.market-summary,.bazaar-register{
-  padding:8px;background:#fff;border:1px solid #cbd7cf;border-radius:4px;box-shadow:none;backdrop-filter:none
+body:has(main > .bazaar-register) #management-nav [aria-current]{background:#000;border-color:#fff3}
+main:has(> .bazaar-register){width:calc(100% - 24px)}
+main:has(> .bazaar-register) > :is(.dashboard-hero,.market-summary){
+  width:min(1152px,calc(100% - 8px));margin-inline:auto
 }
-.market-summary{margin-bottom:8px}
-.market-summary .toolbar,.bazaar-register .toolbar{margin-bottom:5px}
-.market-summary h2,.bazaar-register h2{margin:0;font-size:1rem}
-.market-summary .metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0}
-.market-summary .metric{
-  display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px;padding:4px 6px;
-  background:#f1f7f3;border:1px solid #d8e5dc;border-radius:3px;font-size:.78rem
+.market-summary{margin-bottom:18px}
+.market-summary .metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.market-summary .metric small{display:block;margin-top:4px;color:#d1d5db}
+@media(max-width:540px){.market-summary .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bazaar-register{
+  color:#17251d;color-scheme:light;padding:8px;background:#fff;
+  border:1px solid #cbd7cf;border-radius:4px;box-shadow:none;backdrop-filter:none
 }
-.market-summary .metric small{color:#40574b}
-.market-summary .metric strong{margin:0;margin-inline-start:auto;color:#185c37;font-size:.92rem}
+.bazaar-register .toolbar{margin-bottom:5px}
+.bazaar-register h2{margin:0;font-size:1rem}
 .bazaar-register p{color:#40574b}
 .bazaar-register .error{color:#a21d2c}
 .bazaar-register .error:empty{display:none}
@@ -289,3 +282,6 @@ body:has(main > .bazaar-register) #modal .toolbar{justify-content:flex-end;gap:8
 .bazaar-backup p:empty{display:none}
 body:has(main > .bazaar-register) #modal p{color:#40574b}
 body:has(main > .bazaar-register) #modal p.error{color:#a21d2c}
+
+.bazaar-register :is(th,td).bazaar-highlight,
+.bazaar-register tr td.bazaar-highlight input{background:#f1e4d3;color:#493725}
