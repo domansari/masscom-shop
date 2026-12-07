@@ -406,7 +406,7 @@ dialog:has(.rent-receipt-preview){width:min(780px,calc(100% - 24px));max-height:
 .rent-receipt-formline{display:flex;gap:5px;align-items:baseline;margin-top:clamp(9px,3vw,24px)}
 .rent-receipt-formline b{flex:none}
 .rent-receipt-formline strong{flex:1;min-width:0;overflow-wrap:anywhere;border-bottom:2px solid #151515;padding:0 5px 2px}
-.rent-receipt-period strong{flex:1;border-bottom:0}
+.rent-receipt-period strong{flex:1}
 .rent-receipt-formline:not(.rent-receipt-period){column-gap:.65em}
 .rent-receipt-paper .rent-receipt-statement{font-weight:700;margin-top:clamp(8px,3vw,22px)}
 .rent-receipt-paper .rent-receipt-method{margin-top:3px;font-size:.67em}
@@ -437,31 +437,35 @@ dialog:has(.rent-receipt-preview){width:min(780px,calc(100% - 24px));max-height:
   .rent-receipt-formline{margin-top:8mm}
 }
 
+.rent-receipt-preview,#print:has(.rent-receipt-paper){background:#fff;color:#111;padding:clamp(8px,2vw,16px)}
 .rent-receipt-signed{display:block;padding:0;min-height:0}
-.rent-receipt-overlay{position:relative;container-type:inline-size;color:#111}
+.rent-receipt-overlay{position:relative;container-type:inline-size;color:#111;overflow:hidden}
 .rent-receipt-overlay img{display:block;width:100%;height:auto}
-.rent-receipt-overlay strong{
-  position:absolute;line-height:1.1;font-size:3cqw;overflow-wrap:anywhere
-}
+.receipt-art-top{aspect-ratio:1343/377}
+.receipt-art-bottom{aspect-ratio:1343/239}
+.receipt-art-bottom img{position:absolute;bottom:0}
+.rent-receipt-overlay strong{position:absolute;line-height:1.2;font-size:3cqw;overflow-wrap:anywhere}
 .receipt-value-number{border:1px solid currentColor;border-radius:.18em;padding:.12em .4em;display:inline-block}
-.rent-receipt-overlay .receipt-value-number{left:6.3%;top:20.8%;min-width:10%;max-width:27%;text-align:center}
-.rent-receipt-overlay::before,.rent-receipt-overlay::after{
-  content:"";position:absolute;background:#fff;height:1.35%;pointer-events:none
+.rent-receipt-overlay .receipt-value-number{left:6.3%;top:43.25%;min-width:10%;max-width:27%;text-align:center}
+.receipt-value-date{left:75.7%;top:46.2%;width:22%}
+.receipt-value-tenant{left:8.5%;top:74.8%;width:86.5%;max-height:24%}
+.receipt-period-lines{
+  display:grid;grid-template-columns:1fr 1fr;gap:1%;container-type:inline-size;
+  padding:2% 1.9%;min-height:11cqw;
 }
-.rent-receipt-overlay::before{left:7%;width:44%;top:60.1%}
-.rent-receipt-overlay::after{left:67.65%;width:31.1%;top:60.65%}
-.receipt-value-date{left:75.7%;top:22.2%;width:22%}
-.receipt-value-tenant{left:8.5%;top:36%;width:86.5%}
-.receipt-value-month{left:7.3%;top:55.1%;width:43%;font-size:2.65cqw!important}
-.receipt-value-shop{left:68%;top:55.1%;width:30%;font-size:2.65cqw!important}
+.receipt-period-lines > div{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.45em;align-items:start}
+.receipt-period-lines b{white-space:nowrap;font-size:3.2cqw}
+.receipt-period-lines strong{
+  min-width:0;overflow-wrap:anywhere;font-size:2.7cqw;line-height:1.55;
+  background:repeating-linear-gradient(to bottom,transparent 0 calc(1.55em - 1px),#111 calc(1.55em - 1px) 1.55em);
+}
 .rent-receipt-overlay .receipt-value-amount{
-  left:8.8%;top:86.3%;width:23.6%;height:11%;
+  left:8.8%;top:55.1%;width:23.6%;height:36%;
   display:grid;place-items:center;white-space:nowrap;
   font-size:min(4.4cqw,calc(34cqw / var(--amount-length)));
   line-height:1;font-variant-numeric:tabular-nums
 }
-.rent-receipt-continuation{padding:5px 9px;font-size:.78rem}
 @media print{
+  #print:has(.rent-receipt-paper){padding:2mm}
   .rent-receipt-paper.rent-receipt-signed{padding:0;min-height:0}
-  .rent-receipt-continuation{padding:1mm 0 0}
 }

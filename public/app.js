@@ -1707,18 +1707,15 @@ function rentReceiptMarkup(receipt) {
   const amount=Number(receipt.amount/100).toLocaleString('en-IN',{minimumFractionDigits:receipt.amount%100?2:0,maximumFractionDigits:2})+'/-';
   const amountValue='<strong class="receipt-value-amount" style="--amount-length:'+amount.length+'"><span>'+amount+'</span></strong>';
   if (ledger.receipt_artwork) {
-    const needsDetail=shops.length>50 || periods.length>74;
+    const artwork='<img src="/api/rent-receipt-artwork" width="1343" height="784" alt="किराया रसीद का मूल फॉर्म">';
     return '<article class="rent-receipt-paper rent-receipt-signed">'+
-      '<div class="rent-receipt-overlay"><img src="/api/rent-receipt-artwork" width="1343" height="785" alt="किराया रसीद का मूल फॉर्म">'+
+      '<div class="rent-receipt-overlay receipt-art-top">'+artwork+
       '<strong class="receipt-value-number">'+escape(displayId)+'</strong>'+
       '<strong class="receipt-value-date">'+escape(date)+'</strong>'+
-      '<strong class="receipt-value-tenant">'+escape(renter?.name||rental.tenant)+'</strong>'+
-      '<strong class="receipt-value-month">'+escape(periods.length>74?'विवरण नीचे':periods)+'</strong>'+
-      '<strong class="receipt-value-shop">'+escape(shops.length>50?'दुकानें नीचे देखें':shops)+'</strong>'+
-      amountValue+'</div>'+
-      (needsDetail?'<div class="rent-receipt-continuation">'+
-        (shops.length>50?'<p><b>दुकान संख्या</b> '+escape(shops)+'</p>':'')+
-        (periods.length>74?'<p><b>माह</b> '+escape(periods)+'</p>':'')+'</div>':'')+'</article>';
+      '<strong class="receipt-value-tenant">'+escape(renter?.name||rental.tenant)+'</strong></div>'+
+      '<div class="receipt-period-lines"><div><b>माह</b><strong>'+escape(periods)+'</strong></div>'+
+      '<div><b>दुकान संख्या</b><strong>'+escape(shops)+'</strong></div></div>'+
+      '<div class="rent-receipt-overlay receipt-art-bottom">'+artwork+amountValue+'</div></article>';
   }
   return '<article class="rent-receipt-paper"><div class="rent-receipt-heading">'+
     '<img src="/dashboard-logo.png" alt="लोगो" width="145" height="104"><h2>Receipt</h2></div>'+
@@ -1748,6 +1745,113 @@ function confirmShopWhatsApp({description,phone,send,done,back}) {
   if (!modal.open) modal.showModal();
   modal.querySelector('input').focus();
 }
+function receiptPdfBlob(jpeg,width,height) {
+  const pageWidth=595.28,pageHeight=419.53,margin=25;
+  const scale=Math.min((pageWidth-2*margin)/width,(pageHeight-2*margin)/height);
+  const w=width*scale,h=height*scale;
+  const command='q '+w+' 0 0 '+h+' '+((pageWidth-w)/2)+' '+((pageHeight-h)/2)+' cm /Receipt Do Q\n';
+  const parts=['%PDF-1.4\n'];
+  const offsets=[0];
+  let offset=parts[0].length;
+  const append=(...chunks)=>{
+    parts.push(...chunks);
+    offset+=chunks.reduce((sum,chunk)=>sum+(typeof chunk==='string'?chunk.length:chunk.byteLength),0);
+  };
+  const object=(...chunks)=>{
+    offsets.push(offset);
+    append(offsets.length-1+' 0 obj\n',...chunks,'\nendobj\n');
+  };
+  object('<< /Type /Catalog /Pages 2 0 R >>');
+  object('<< /Type /Pages /Count 1 /Kids [3 0 R] >>');
+  object('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+pageWidth+' '+pageHeight+'] /Resources << /XObject << /Receipt 4 0 R >> >> /Contents 5 0 R >>');
+  object('<< /Type /XObject /Subtype /Image /Width '+width+' /Height '+height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpeg.byteLength+' >>\nstream\n',jpeg,'\nendstream');
+  object('<< /Length '+command.length+' >>\nstream\n'+command+'endstream');
+  const xref=offset;
+  append('xref\n0 '+offsets.length+'\n0000000000 65535 f \n',...offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n'),
+    'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
+  return new Blob(parts,{type:'application/pdf'});
+}
+async function downloadRentReceipt(paper,filename) {
+  // Lay out at a fixed width so the downloaded receipt is independent of screen size.
+  const staging=document.createElement('div');
+  staging.style.cssText='position:fixed;left:-2000px;top:0;width:900px;pointer-events:none';
+  const copy=paper.cloneNode(true);
+  staging.append(copy);
+  document.body.append(staging);
+  try {
+    await Promise.all([...copy.querySelectorAll('img')].map(img=>img.decode()));
+    await document.fonts.ready;
+    const bounds=copy.getBoundingClientRect();
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.ceil(bounds.width*2);
+    canvas.height=Math.ceil(bounds.height*2);
+    const ctx=canvas.getContext('2d');
+    ctx.scale(2,2);
+    ctx.translate(-bounds.left,-bounds.top);
+    ctx.fillStyle='#fff';
+    ctx.fillRect(bounds.left,bounds.top,bounds.width,bounds.height);
+    const box=(rect,color,inset=0)=>{
+      ctx.strokeStyle=color;
+      ctx.lineWidth=1;
+      ctx.strokeRect(rect.left+inset+.5,rect.top+inset+.5,rect.width-2*inset-1,rect.height-2*inset-1);
+    };
+    box(bounds,'#25232a');
+    box(bounds,'#25232a',2);
+    for(const img of copy.querySelectorAll('img')){
+      const rect=img.getBoundingClientRect(),clip=img.parentElement.getBoundingClientRect();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(clip.left,clip.top,clip.width,clip.height);
+      ctx.clip();
+      ctx.drawImage(img,rect.left,rect.top,rect.width,rect.height);
+      ctx.restore();
+    }
+    for(const el of copy.querySelectorAll('.receipt-value-number,.rent-receipt-amount')){
+      box(el.getBoundingClientRect(),'#25232a');
+    }
+    const walker=document.createTreeWalker(copy,NodeFilter.SHOW_TEXT);
+    const range=document.createRange();
+    while(walker.nextNode()){
+      const node=walker.currentNode;
+      const style=getComputedStyle(node.parentElement);
+      const runs=[];
+      let index=0;
+      for(const char of node.data){
+        range.setStart(node,index);
+        index+=char.length;
+        range.setEnd(node,index);
+        const rect=range.getBoundingClientRect();
+        if(!rect.width)continue;
+        const last=runs.at(-1);
+        if(last && Math.abs(last.top-rect.top)<1)last.text+=char;
+        else runs.push({text:char,top:rect.top,left:rect.left,height:rect.height});
+      }
+      ctx.font=style.fontStyle+' '+style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
+      ctx.fillStyle='#111';
+      ctx.textBaseline='middle';
+      for(const run of runs)ctx.fillText(run.text,run.left,run.top+run.height/2);
+      if(node.parentElement.matches('.receipt-period-lines strong,.rent-receipt-formline strong')){
+        const rect=node.parentElement.getBoundingClientRect();
+        const step=parseFloat(style.lineHeight)||rect.height;
+        ctx.fillStyle='#111';
+        for(let y=rect.top+step-1;y<=rect.bottom;y+=step)ctx.fillRect(rect.left,y,rect.width,1);
+      }
+    }
+    const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.96));
+    if(!jpeg)throw new Error('PDF raster failed');
+    const pdf=receiptPdfBlob(await jpeg.arrayBuffer(),canvas.width,canvas.height);
+    const url=URL.createObjectURL(pdf);
+    const link=document.createElement('a');
+    link.href=url;
+    link.download=filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  } finally {
+    staging.remove();
+  }
+}
 function openRentReceipt(id,confirmOnSave=false) {
   const receipt=receiptRows().find(item=>item.id===id);
   if (!receipt) {window.alert('रसीद नहीं मिली। किराये की रसीदें फिर से खोलें।');return;}
@@ -1758,6 +1862,7 @@ function openRentReceipt(id,confirmOnSave=false) {
   const draw=(status='')=>{
     modal.innerHTML='<div class="rent-receipt-preview">'+markup+
       '<div class="toolbar"><div><button type="button" data-receipt-print>प्रिंट करें</button> '+
+      '<button type="button" data-receipt-download>PDF डाउनलोड करें</button> '+
       '<button type="button" class="primary" data-receipt-whatsapp>WhatsApp</button></div><button type="button" data-receipt-close>बंद करें</button></div>'+
       '<p role="status">'+escape(status)+'</p></div>';
     modal.querySelector('[data-receipt-close]').onclick=()=>modal.close();
@@ -1773,6 +1878,14 @@ function openRentReceipt(id,confirmOnSave=false) {
       } catch {
         modal.querySelector('[role=status]').textContent='रसीद का नमूना नहीं खुला। फिर कोशिश करें।';
       } finally {button.disabled=false;}
+    };
+    modal.querySelector('[data-receipt-download]').onclick=async ({currentTarget:button})=>{
+      const filename=('रसीद '+(receipt.receipt_number||receipt.id)+' - '+(renter?.name||rental.tenant))
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').slice(0,170)+'.pdf';
+      button.disabled=true;
+      try {await downloadRentReceipt(modal.querySelector('.rent-receipt-paper'),filename);}
+      catch {modal.querySelector('[role=status]').textContent='PDF डाउनलोड नहीं बना। फिर कोशिश करें या प्रिंट से PDF सेव करें।';}
+      finally {button.disabled=false;}
     };
     modal.querySelector('[data-receipt-whatsapp]').onclick=confirm;
     if (!modal.open) modal.showModal();
