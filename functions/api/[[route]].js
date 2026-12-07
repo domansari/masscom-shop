@@ -153,7 +153,7 @@ async function bazaarRegister(db, method, data, query) {
     if (query.get('summary')==='1') return send(await bazaarCollectionTotals(db,from));
     const [,rows,entries]=await db.batch([
       normalizeBazaarRows,
-      db.prepare("SELECT id,section,name,version,id>? AS removable FROM bazaar_register WHERE section NOT LIKE 'deleted:%' ORDER BY id").bind(lastSeedId),
+      db.prepare("SELECT id,section,name,version,(id>? OR section='A') AS removable FROM bazaar_register WHERE section NOT LIKE 'deleted:%' ORDER BY id").bind(lastSeedId),
       db.prepare(activeEntries+' AND entry_date BETWEEN ? AND ?').bind(from,to)
     ]);
     return send({rows:rows.results,entries:entries.results,summary:await bazaarCollectionTotals(db,from)});
@@ -164,11 +164,12 @@ async function bazaarRegister(db, method, data, query) {
     return importBazaarBackup(db,data.backup);
   }
   if (data.action==='delete-row') {
-    if (!Number.isSafeInteger(data.id) || data.id<=lastSeedId || !Number.isSafeInteger(data.version)) {
-      return send({error:'केवल जोड़ी गई पंक्ति हटाई जा सकती है।'},400);
+    if (!Number.isSafeInteger(data.id) || data.id<1 || !Number.isSafeInteger(data.version)) {
+      return send({error:'पंक्ति का विवरण जाँचें।'},400);
     }
     const result=await db.prepare(`UPDATE bazaar_register SET section='deleted:'||section,version=version+1
-      WHERE id=? AND version=? AND section NOT LIKE 'deleted:%'`).bind(data.id,data.version).run();
+      WHERE id=? AND version=? AND (id>? OR section='A') AND section NOT LIKE 'deleted:%'`)
+      .bind(data.id,data.version,lastSeedId).run();
     if (!result.meta.changes) return send({error:'पंक्ति बदल चुकी है। पेज रीफ़्रेश करें।'},409);
     return send({ok:true});
   }
@@ -198,7 +199,7 @@ async function bazaarRegister(db, method, data, query) {
       .bind(name,data.id,data.version ?? -1).run();
     if (!result.meta.changes) return send({error:'पंक्ति बदल चुकी है। पेज रीफ़्रेश करें।'},409);
   } else {
-    if (!['C','expense'].includes(data.section) || typeof data.requestId!=='string' ||
+    if (!['A','C','expense'].includes(data.section) || typeof data.requestId!=='string' ||
         !/^[0-9a-f-]{36}$/.test(data.requestId)) return send({error:'पंक्ति का विवरण जाँचें।'},400);
     await db.prepare(`INSERT INTO bazaar_register (section,name,amounts,request_id)
       VALUES (?,?,'[]',?) ON CONFLICT(request_id) DO NOTHING`).bind(data.section,name,data.requestId).run();

@@ -305,3 +305,5 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row{
   margin-inline-end:auto;color:#9d202b;border-color:#d7a0a5
 }
 body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fbeaec}
+
+.bazaar-register [data-bazaar-date]::placeholder{color:inherit;opacity:1}

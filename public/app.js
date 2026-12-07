@@ -370,7 +370,7 @@ function bazaarRegisterPanel() {
     const limits=row.section==='expense'?'min="-1000000000" max="0"':'min="0" max="1000000000"';
     const amounts=dates.map(date=>{
       const paise=row.amounts.get(row.id+':'+date);
-      return '<td'+dateClass(date)+'><input type="number" step="0.01" '+limits+' data-bazaar-date="'+date+
+      return '<td'+dateClass(date)+'><input type="number" step="0.01" placeholder="0" '+limits+' data-bazaar-date="'+date+
         '" aria-label="'+escape(row.name+' · '+bazaarDateLabel(date))+'" value="'+(paise==null?'':paise/100)+'"></td>';
     }).join('');
     return '<tr data-bazaar-section="'+row.section+'" data-bazaar-id="'+row.id+'"><td>'+
@@ -393,7 +393,7 @@ function bazaarRegisterPanel() {
 }
 function editBazaarRow(row) {
   const requestId=crypto.randomUUID();
-  const sectionField=row?'':'<label>भाग<select name="section"><option value="C">C — सब्ज़ी (आलू बोरी / प्याज बोरी)</option>'+
+  const sectionField=row?'':'<label>भाग<select name="section"><option value="A">A — कमीशन एजेंट</option><option value="C">C — सब्ज़ी (आलू बोरी / प्याज बोरी)</option>'+
     '<option value="expense">E — खर्च</option></select></label>';
   modal.innerHTML='<h2>'+(row?'पंक्ति संपादित करें':'नई पंक्ति जोड़ें')+'</h2><form>'+sectionField+
     '<label>नाम<input name="name" required maxlength="100" value="'+escape(row?.name??'')+'"></label>'+
