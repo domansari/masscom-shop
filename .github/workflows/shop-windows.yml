@@ -29,15 +29,6 @@ jobs:
           Copy-Item schema.sql -Destination desktop-stage
           Copy-Item desktop/Launch-MasscomShop.ps1 -Destination desktop-stage
           Copy-Item (Get-Command node.exe).Source -Destination desktop-stage/node.exe
-          $env:SHOP_DATA_DIR = Join-Path $env:RUNNER_TEMP 'masscom-shop-smoke'
-          $env:SHOP_LOCAL_PASSWORD = [guid]::NewGuid().ToString('N').Substring(0,16)
-          $process = Start-Process desktop-stage/node.exe -ArgumentList 'desktop-stage/desktop/server.mjs' -PassThru
-          try {
-            Start-Sleep -Seconds 3
-            if ((Invoke-WebRequest http://localhost:35071/__masscom_shop_local).Content -ne 'masscom-shop-offline') { throw 'Offline smoke test failed.' }
-          } finally {
-            if (!$process.HasExited) { Stop-Process -Id $process.Id }
-          }
       - name: Build installer
         shell: pwsh
         run: |
@@ -45,6 +36,18 @@ jobs:
           if (!(Test-Path $compiler)) { choco install innosetup --version=6.5.4 --yes --no-progress }
           & $compiler desktop/setup.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer build failed.' }
+      - name: Verify installed Windows launcher
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP 'installed Masscom Shop'
+          $env:SHOP_DATA_DIR = Join-Path $env:RUNNER_TEMP 'masscom-shop-smoke'
+          $env:SHOP_LOCAL_PASSWORD = [guid]::NewGuid().ToString('N').Substring(0,16)
+          $setup = Start-Process dist/Masscom-Shop-Offline-Setup.exe -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /DIR="{0}"' -f $install) -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw 'Setup could not install the app.' }
+          $launcher = Join-Path $install 'Launch-MasscomShop.ps1'
+          & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $launcher -NoBrowser
+          if ($LASTEXITCODE -ne 0) { throw 'Installed Windows launcher failed.' }
+          if ((Invoke-WebRequest http://127.0.0.1:35071/__masscom_shop_local).Content -ne 'masscom-shop-offline') { throw 'Installed app did not start.' }
       - uses: actions/upload-artifact@v4
         with:
           name: Masscom-Shop-Offline-Setup

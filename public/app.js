@@ -749,8 +749,10 @@ function bindBazaarRegister() {
 function shopBackupLink() {
   return ' <a class="button" id="bazaar-backup-tab" href="#shop-backup" title="बैकअप और रिस्टोर" aria-label="बैकअप और रिस्टोर">⚙</a>';
 }
+const shopIsOffline=['localhost','127.0.0.1'].includes(location.hostname);
+const shopOfflineUrl='http://127.0.0.1:35071/';
 function shopBackupPanel() {
-  const offline=location.hostname==='localhost';
+  const offline=shopIsOffline;
   const from=(bazaarRange??defaultBazaarRange()).from;
   const to=(bazaarRange??defaultBazaarRange()).to;
   return '<section class="panel shop-backup-panel"><div class="toolbar"><h2>बैकअप और रिस्टोर</h2>'+
@@ -764,10 +766,11 @@ function shopBackupPanel() {
     ' <button type="button" id="bazaar-export">बाज़ार JSON</button> <button type="button" id="bazaar-import">CSV / JSON इम्पोर्ट</button>'+
     '<p id="bazaar-backup-status" role="status"></p></section>'+
     '<section class="metric"><h3>Windows ऑफलाइन</h3>'+
-    (offline?'<p>यह रजिस्टर इस PC पर सेव हो रहा है।</p><a class="button" href="https://shop.masscom.co.in/#shop-backup">ऑनलाइन Shop खोलें</a>':
+    (offline?'<p>यह रजिस्टर इस PC पर सेव हो रहा है। इंटरनेट मिलने पर ऑनलाइन रिकॉर्ड से सिंक करें।</p>'+
+      '<button type="button" id="shop-sync">सिंक्रोनाइज़ करें</button> <a class="button" href="https://shop.masscom.co.in/#shop-backup">ऑनलाइन Shop खोलें</a>':
       '<p>पहली बार Windows Setup इंस्टॉल करें। पुराने रिकॉर्ड लाने के लिए पूरा PC बैकअप ऑफलाइन ऐप में रिस्टोर करें।</p>'+
       '<a class="button" href="https://github.com/domansari/masscom-shop/actions/workflows/shop-windows.yml">Windows Setup</a> '+
-      '<a class="button" href="http://localhost:35071/#shop-backup">ऑफलाइन ऐप खोलें</a>')+
+      '<a class="button" href="'+shopOfflineUrl+'#shop-backup">ऑफलाइन ऐप खोलें</a> <p>सिंक Windows ऐप के बैकअप टैब से शुरू करें।</p>')+
     '</section></div></section>';
 }
 function shopBackupDialog(title,description,file,action,label) {
@@ -803,6 +806,30 @@ async function bindShopBackup() {
     const message=document.querySelector('#shop-backup-status');
     if (message) message.textContent='पूरा बैकअप रिस्टोर हो गया।';
   };
+  run('#shop-sync',()=>{
+    modal.innerHTML='<h2>ऑनलाइन और PC सिंक्रोनाइज़ करें</h2><form>'+
+      '<p>दोनों ऐप के एडमिन पासवर्ड भरें। पहली बार ऑनलाइन रिकॉर्ड PC पर लाने से पहले PC का बैकअप डाउनलोड कर लें।</p>'+
+      '<label>PC एडमिन पासवर्ड<input name="password" type="password" minlength="8" maxlength="20" required></label>'+
+      '<label>ऑनलाइन एडमिन पासवर्ड<input name="onlinePassword" type="password" minlength="8" maxlength="20" required></label>'+
+      '<label class="checkbox-label"><input name="initialPull" type="checkbox">पहली सिंक में PC रिकॉर्ड को ऑनलाइन रिकॉर्ड से बदलें</label>'+
+      '<p class="error" role="alert"></p><div class="toolbar"><button type="button">रद्द करें</button>'+
+      '<button type="submit" class="primary">सिंक करें</button></div></form>';
+    modal.querySelector('button[type=button]').onclick=()=>modal.close();
+    modal.querySelector('form').onsubmit=event=>submit(event,async ({password,onlinePassword,initialPull})=>{
+      const result=await api('shop-backup?action=sync',{password,onlinePassword,initialPull:initialPull==='on'});
+      modal.close();
+      bazaarRows=undefined;
+      bazaarSummary=undefined;
+      await load();
+      const status=document.querySelector('#shop-backup-status');
+      if (status) status.textContent={
+        pulled:'ऑनलाइन रिकॉर्ड इस PC पर आ गए।',
+        pushed:'PC के बदलाव ऑनलाइन सेव हो गए।',
+        'up-to-date':'ऑनलाइन और PC रिकॉर्ड पहले से एक जैसे हैं।'
+      }[result.result];
+    });
+    modal.showModal();
+  });
   run('#shop-export',async ()=>{
     const backup=await api('shop-backup?action=export');
     downloadBazaarFile(JSON.stringify(backup),'application/json','json','masscom-shop-backup');
@@ -846,7 +873,7 @@ async function bindShopBackup() {
     const {configured,connected}=await api('shop-backup?action=drive-status');
     if (!panel.isConnected) return;
     if (!configured) {
-      drive.innerHTML='<p>'+(location.hostname==='localhost'?'Google Drive बैकअप ऑनलाइन Shop ऐप से करें।':'Google Drive की Cloudflare सेटिंग बाकी है।')+'</p>';
+      drive.innerHTML='<p>'+(shopIsOffline?'Google Drive बैकअप ऑनलाइन Shop ऐप से करें।':'Google Drive की Cloudflare सेटिंग बाकी है।')+'</p>';
       return;
     }
     drive.innerHTML=connected?
@@ -878,7 +905,11 @@ async function bindShopBackup() {
 
 function render(error = '') {
   clearInterval(clock);
-  document.querySelector('#shop-local-badge').hidden=location.hostname!=='localhost';
+  document.querySelector('#shop-local-badge').hidden=!shopIsOffline;
+  const modeLink=document.querySelector('#shop-mode-link');
+  modeLink.href=shopIsOffline?'https://shop.masscom.co.in/#shop-backup':shopOfflineUrl+'#shop-backup';
+  modeLink.textContent=shopIsOffline?'ऑनलाइन मोड':'ऑफलाइन मोड';
+  modeLink.hidden=!ledger && !shopIsOffline;
   logout.hidden = !ledger;
   loginBrand.hidden = Boolean(ledger);
   managementNav.hidden = !ledger;

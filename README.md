@@ -30,6 +30,6 @@ To enable Google Drive, enable Drive API in Google Cloud and create a Web OAuth 
 
 ## Windows offline
 
-Install Masscom Shop on Windows x64 and launch it from the Start menu. On first launch, choose a local admin password. The app opens at `http://localhost:35071` and stores the ledger in `%LOCALAPPDATA%\MasscomShop\data\shop.sqlite`. Download a full PC backup from the cloud app and restore it in the Windows app to start with existing business records.
+Install Masscom Shop on Windows x64 and launch it from the Start menu. On first launch, choose a local admin password. The app opens at `http://127.0.0.1:35071` and stores the ledger in `%LOCALAPPDATA%\MasscomShop\data\shop.sqlite`. Download a full PC backup from the cloud app and restore it in the Windows app to start with existing business records.
 
-The local and online ledgers are independent. A PC backup can transfer a snapshot between them. A full restore replaces the destination ledger, so avoid editing both copies before a transfer. Google Drive and outbound WhatsApp or email operations are available on the online app. The desktop installer is produced by the Windows workflow.
+Use **Synchronize** in the Windows backup tab and enter the two admin passwords. On first sync, matching ledgers link immediately. If they differ, back up the PC and explicitly select the initial online-to-PC transfer. Later sync transfers changes in either direction if only one side has changed. If both sides have changed, sync stops and preserves both copies. PC backup files can also transfer a full snapshot. A full restore replaces the destination ledger. Google Drive and outbound WhatsApp or email operations are available on the online app. The desktop installer is produced by the Windows workflow.

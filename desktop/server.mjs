@@ -9,7 +9,8 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const publicRoot=resolve(root,'public');
 const dataRoot=process.env.SHOP_DATA_DIR||join(process.env.LOCALAPPDATA,'MasscomShop','data');
 const port=Number(process.env.SHOP_LOCAL_PORT||35071);
-const address='http://localhost:'+port;
+const address='http://127.0.0.1:'+port;
+const hosts=new Set(['127.0.0.1:'+port,'localhost:'+port]);
 mkdirSync(dataRoot,{recursive:true});
 const sqlite=new DatabaseSync(join(dataRoot,'shop.sqlite'),{timeout:4000});
 sqlite.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS shop_desktop_migrations (name TEXT PRIMARY KEY)');
@@ -30,13 +31,13 @@ for (const name of migrationFiles) {
 
 function prepare(sql,values=[]) {
   const indexed=/\?\d+/.test(sql);
-  const statement=sqlite.prepare(indexed?sql.replace(/\?(\d+)/g,':shop_param_$1'):sql);
+  const statement=()=>sqlite.prepare(indexed?sql.replace(/\?(\d+)/g,':shop_param_$1'):sql);
   const args=indexed?[Object.fromEntries(values.map((value,i)=>[':shop_param_'+(i+1),value]))]:values;
-  const select=()=>({results:statement.all(...args),success:true,meta:{changes:0}});
-  const run=()=>({results:[],success:true,meta:{changes:Number(statement.run(...args).changes)}});
+  const select=()=>({results:statement().all(...args),success:true,meta:{changes:0}});
+  const run=()=>({results:[],success:true,meta:{changes:Number(statement().run(...args).changes)}});
   return {
     bind:(...parameters)=>prepare(sql,parameters),
-    first:()=>statement.get(...args)??null,
+    first:()=>statement().get(...args)??null,
     all:select,
     run,
     execute:()=>/^\s*(SELECT|PRAGMA)\b|\bRETURNING\b/i.test(sql)?select():run()
@@ -56,11 +57,14 @@ const db={
     }
   }
 };
-const env={SHOP_DB:db,ADMIN_PASSWORD:process.env.SHOP_LOCAL_PASSWORD};
+const env={SHOP_DB:db,SHOP_LOCAL_MODE:true,ADMIN_PASSWORD:process.env.SHOP_LOCAL_PASSWORD};
 delete process.env.SHOP_LOCAL_PASSWORD;
 const bootstrap=await onRequest({request:new Request(address+'/api/ledger'),env});
 delete env.ADMIN_PASSWORD;
-if (bootstrap.status!==401) throw new Error('Local admin setup could not be initialized.');
+if (bootstrap.status!==401) {
+  const error=await bootstrap.json();
+  throw new Error('Offline initialization failed: '+error.error);
+}
 writeFileSync(join(dataRoot,'initialized'),'1');
 
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
@@ -69,12 +73,14 @@ const csp="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; fon
 const browserOnly=new Set(['forgot-password','reset-password','send-rent-reminder','shop-drive-callback']);
 const server=createServer(async (incoming,outgoing)=>{
   try {
-    if (incoming.headers.host!=='localhost:'+port || ['cross-site','same-site'].includes(incoming.headers['sec-fetch-site'])&&incoming.method==='POST') {
+    if (!hosts.has(incoming.headers.host) || ['cross-site','same-site'].includes(incoming.headers['sec-fetch-site'])&&incoming.method==='POST') {
       outgoing.writeHead(403).end();return;
     }
-    const url=new URL(incoming.url,address);
+    const origin='http://'+incoming.headers.host;
+    const url=new URL(incoming.url,origin);
+    if (url.origin!==origin) {outgoing.writeHead(403).end();return;}
     if (url.pathname==='/__masscom_shop_local') {
-      outgoing.writeHead(200,{'Content-Type':'text/plain'}).end('masscom-shop-offline');return;
+      outgoing.writeHead(200,{'Content-Type':'text/plain; charset=utf-8'}).end('masscom-shop-offline');return;
     }
     if (url.pathname.startsWith('/api/')) {
       const route=url.pathname.slice(5);
