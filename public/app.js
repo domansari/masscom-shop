@@ -364,7 +364,7 @@ function bazaarRegisterPanel() {
     '<button type="button" id="bazaar-export">JSON बैकअप डाउनलोड</button>'+
     '<button type="button" id="bazaar-import">CSV / JSON इम्पोर्ट</button>'+
     '<p id="bazaar-backup-status" role="status"></p></div>';
-  const subtotal=(label,group)=>'<tr class="bazaar-total"><th scope="row" colspan="3">'+label+'</th>'+
+  const subtotal=(label,group)=>'<tr class="bazaar-total" data-bazaar-subtotal="'+group+'"><th scope="row" colspan="3">'+label+'</th>'+
     [...dates,'total'].map(date=>'<td'+dateClass(date)+' data-bazaar-total="'+group+':'+date+'"></td>').join('')+'<td></td></tr>';
   const renderRow=(row,index)=>{
     const limits=row.section==='expense'?'min="-1000000000" max="0"':'min="0" max="1000000000"';
@@ -529,6 +529,22 @@ function bindBazaarRegister() {
   const pending=new Map();
   const cells=[...panel.querySelectorAll('input[data-bazaar-date]')];
   updateBazaarTotals(panel);
+  const table=panel.querySelector('table');
+  if (table) {
+    const fitNames=()=>{
+      const names=[...table.querySelectorAll('tr[data-bazaar-section] th')];
+      const context=document.createElement('canvas').getContext('2d');
+      if (!context || !names.length) return;
+      const widths=names.map(cell=>{
+        const style=getComputedStyle(cell);
+        context.font=[style.fontWeight,style.fontSize,style.fontFamily].join(' ');
+        return context.measureText(cell.textContent).width;
+      });
+      table.style.setProperty('--bazaar-name-width',Math.ceil(Math.max(...widths))+12+'px');
+    };
+    fitNames();
+    void document.fonts.ready.then(()=>{if (table.isConnected) fitNames();});
+  }
   async function saveCell(input) {
     if (pending.has(input)) await pending.get(input);
     if (input.value===input.defaultValue && input.validity.valid) return true;

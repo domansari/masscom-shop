@@ -233,7 +233,7 @@ main:has(> .bazaar-register) > :is(.dashboard-hero,.market-summary){
 #bazaar-range label{margin:0;gap:2px;font-size:.75rem}
 .bazaar-register table{table-layout:fixed;min-width:850px;font-size:.75rem;font-variant-numeric:tabular-nums}
 .bazaar-col-section,.bazaar-col-index{width:38px}
-.bazaar-col-name{width:clamp(116px,14vw,220px)}
+.bazaar-col-name{width:clamp(58px,var(--bazaar-name-width,96px),155px)}
 .bazaar-col-total{width:8%}
 .bazaar-col-action{width:48px}
 .bazaar-register th,.bazaar-register td{
@@ -241,7 +241,10 @@ main:has(> .bazaar-register) > :is(.dashboard-hero,.market-summary){
 }
 .bazaar-register thead th{background:#dceee2;color:#16432c;text-align:center}
 .bazaar-register time{font:inherit}
-.bazaar-register tbody th{font-weight:500}
+.bazaar-register tr[data-bazaar-section] th{font-size:.9rem;font-weight:500}
+.bazaar-register .bazaar-total :is(th,td){font-weight:700}
+.bazaar-register tr:is([data-bazaar-section="B"],[data-bazaar-section="expense"]) td:first-child,
+.bazaar-register tr[data-bazaar-subtotal="B"] :is(th,td){text-align:center}
 .bazaar-register td{text-align:right}
 .bazaar-register td:last-child{text-align:center}
 .bazaar-register .bazaar-total{background:#dceee2;color:#16432c;font-weight:700}
@@ -283,17 +286,17 @@ body:has(main > .bazaar-register) #modal .error{color:#a21d2c}
 body:has(main > .bazaar-register) #modal .error:empty{display:none}
 body:has(main > .bazaar-register) #modal .toolbar{justify-content:flex-end;gap:8px;margin:0}
 
-.bazaar-register tr[data-bazaar-section="D"],
-.bazaar-register tr[data-bazaar-section="D"] input{background:#dceee2;color:#16432c}
-.bazaar-register tr[data-bazaar-section="D"] :is(th,td){border-color:#accab6}
-.bazaar-register tr[data-bazaar-section="D"] th{font-weight:700}
+.bazaar-register tr:is([data-bazaar-section="B"],[data-bazaar-section="D"]),
+.bazaar-register tr:is([data-bazaar-section="B"],[data-bazaar-section="D"]) input{background:#dceee2;color:#16432c}
+.bazaar-register tr:is([data-bazaar-section="B"],[data-bazaar-section="D"]) :is(th,td){border-color:#accab6}
+.bazaar-register tr:is([data-bazaar-section="B"],[data-bazaar-section="D"]) th{font-weight:700}
 
 .bazaar-backup{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px}
 .bazaar-backup p:empty{display:none}
 body:has(main > .bazaar-register) #modal p{color:#40574b}
 body:has(main > .bazaar-register) #modal p.error{color:#a21d2c}
 
-.bazaar-register tr[data-bazaar-section]:not([data-bazaar-section="D"]) td.bazaar-highlight,
-.bazaar-register tr[data-bazaar-section]:not([data-bazaar-section="D"]) td.bazaar-highlight input{
+.bazaar-register tr[data-bazaar-section]:not([data-bazaar-section="B"],[data-bazaar-section="D"]) td.bazaar-highlight,
+.bazaar-register tr[data-bazaar-section]:not([data-bazaar-section="B"],[data-bazaar-section="D"]) td.bazaar-highlight input{
   background:#f1e4d3;color:#493725
 }
