@@ -84,7 +84,7 @@ const bazaarSeed = [
   [21,"A","राजा रफ़ीक"],
   [22,"A","इसराइल राजा"],
   [23,"A","छागुर"],
-  [24,"B","मोड़ा"],
+  [24,"B","मोहड़ा"],
   [25,"C","शेरा"],
   [26,"C","आजाद"],
   [27,"C","गफ्फार"],
@@ -129,8 +129,8 @@ async function bazaarRegister(db, method, data, query) {
         .bind(id,section,name)));
   }
   const normalizeBazaarRows=db.prepare(`UPDATE bazaar_register SET section=CASE WHEN id=36 THEN 'D' ELSE section END,
-    name=CASE WHEN id=24 THEN 'मोड़ा' ELSE name END, version=version+1
-    WHERE (id=36 AND section='C') OR (id=24 AND section='B' AND name='मोहड़ा')`);
+    name=CASE WHEN id=24 THEN 'मोहड़ा' ELSE name END, version=version+1
+    WHERE (id=36 AND section='C') OR (id=24 AND section='B' AND name IN ('मोहड़ा','मोड़ा'))`);
   if (method==='GET' && query.get('backup')==='1') {
     const [,rows,entries]=await db.batch([
       normalizeBazaarRows,

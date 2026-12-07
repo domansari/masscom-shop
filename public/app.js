@@ -384,7 +384,7 @@ function bazaarRegisterPanel() {
     '<col span="'+dates.length+'"><col class="bazaar-col-total"><col class="bazaar-col-action"></colgroup><thead><tr>'+
     '<th scope="col">भाग</th><th scope="col">क्रम सं.</th><th scope="col">नाम</th>'+headings+
     '<th scope="col">टोटल</th><th scope="col">कार्रवाई</th></tr></thead><tbody>'+
-    group('A')+subtotal('A — कमीशन एजेंट · कुल','A')+group('B')+subtotal('B — मोड़ा · कुल','B')+
+    group('A')+subtotal('A — कमीशन एजेंट · कुल','A')+group('B')+subtotal('B — मोहड़ा · कुल','B')+
     group('C')+subtotal('C — आलू बोरी / प्याज बोरी · कुल','C')+group('D')+subtotal('D — मछली · कुल','D')+
     group('expense')+subtotal('E — खर्च · कुल','expense')+
     '</tbody><tfoot>'+subtotal('कुल (खर्च घटाकर)','all')+'</tfoot></table></div>'+backupControls+'</section>';
@@ -392,7 +392,7 @@ function bazaarRegisterPanel() {
 function editBazaarRow(row) {
   const requestId=crypto.randomUUID();
   const sectionField=row?'':'<label>भाग<select name="section"><option value="A">A — कमीशन एजेंट</option>'+
-    '<option value="B">B — मोड़ा</option><option value="C">C — आलू बोरी / प्याज बोरी</option>'+
+    '<option value="B">B — मोहड़ा</option><option value="C">C — आलू बोरी / प्याज बोरी</option>'+
     '<option value="expense">E — खर्च</option></select></label>';
   modal.innerHTML='<h2>'+(row?'पंक्ति संपादित करें':'नई पंक्ति जोड़ें')+'</h2><form>'+sectionField+
     '<label>नाम<input name="name" required maxlength="100" value="'+escape(row?.name??'')+'"></label>'+
