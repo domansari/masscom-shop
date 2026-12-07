@@ -253,3 +253,29 @@ main:has(> .bazaar-register) .dashboard-clock time{color:#33473d}
 .bazaar-register [data-bazaar-date]::-webkit-outer-spin-button{appearance:none;margin:0}
 .bazaar-register [data-bazaar-date]:focus{outline:2px solid #217346;outline-offset:-2px}
 .bazaar-register [data-bazaar-date][aria-invalid]{border-color:#a21d2c}
+
+/* Bazaar row editor */
+body:has(main > .bazaar-register) #modal{
+  color:#17251d;color-scheme:light;background:#fff;
+  border:1px solid #adbbb2;border-radius:4px;padding:0;
+  box-shadow:0 12px 32px #17251d38;backdrop-filter:none
+}
+body:has(main > .bazaar-register) #modal::backdrop{background:#17251d59}
+body:has(main > .bazaar-register) #modal h2{
+  color:#16432c;background:#dceee2;border-bottom:1px solid #c9d3cc;
+  padding:12px 16px;margin:0;font-size:1.05rem
+}
+body:has(main > .bazaar-register) #modal form{padding:14px 16px}
+body:has(main > .bazaar-register) #modal label{font-weight:600}
+body:has(main > .bazaar-register) #modal :is(input,select,button){
+  color:#17251d;background:#fff;border-color:#adbbb2;border-radius:3px
+}
+body:has(main > .bazaar-register) #modal :is(input,select):focus-visible{
+  outline:2px solid #217346;outline-offset:1px
+}
+body:has(main > .bazaar-register) #modal button:hover{background:#e8f4ec}
+body:has(main > .bazaar-register) #modal button.primary{background:#217346;color:#fff;border-color:#217346}
+body:has(main > .bazaar-register) #modal button.primary:hover{background:#185c37}
+body:has(main > .bazaar-register) #modal .error{color:#a21d2c}
+body:has(main > .bazaar-register) #modal .error:empty{display:none}
+body:has(main > .bazaar-register) #modal .toolbar{justify-content:flex-end;gap:8px;margin:0}
