@@ -332,8 +332,7 @@ function bazaarMonthChart(summary,range) {
   const span=highest-lowest||1;
   const axis=highest/span*100;
   const colors=['#60a5fa','#34d399','#fb923c','#c084fc','#f472b6','#facc15','#22d3ee'];
-  return '<figure class="bazaar-period-chart bazaar-month-chart"><figcaption>महीने की दैनिक वसूली <small>खर्च घटाकर</small></figcaption>'+
-    '<ul>'+dates.map((date,i)=>{
+  const bars=dates.map((date,i)=>{
       const amount=amounts[i];
       const height=Math.abs(amount)/span*100;
       const top=axis-(amount>0?height:0);
@@ -342,7 +341,12 @@ function bazaarMonthChart(summary,range) {
         '<line x1="0" x2="100" y1="'+baseline+'" y2="'+baseline+'" stroke="#64748b" vector-effect="non-scaling-stroke"></line>'+
         '<rect class="bazaar-chart-bar" x="20" y="'+top+'" width="60" height="'+height+'" rx="3" fill="'+colors[i%colors.length]+'"></rect></svg>'+
         '<time datetime="'+date+'" title="'+bazaarDateLabel(date)+'">'+bazaarDateLabel(date).slice(0,5)+'</time></li>';
-    }).join('')+'</ul></figure>';
+  });
+  const blocks=[[0,10],[10,20],[20,dates.length]].map(([start,end])=>
+    '<section class="bazaar-chart-period"><h3>'+dates[start].slice(8)+'–'+dates[end-1].slice(8)+
+    '</h3><ul>'+bars.slice(start,end).join('')+'</ul></section>');
+  return '<figure class="bazaar-period-chart bazaar-month-chart"><figcaption>महीने की दैनिक वसूली <small>खर्च घटाकर</small></figcaption>'+
+    blocks.join('')+'</figure>';
 }
 function bazaarSummaryContent(summary,range,month) {
   return '<div class="metrics">'+bazaarSummaryMetrics(summary,range,month)+'</div>'+

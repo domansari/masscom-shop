@@ -326,6 +326,15 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fb
 .bazaar-period-chart time{font:inherit}
 .bazaar-bar-plot{display:block;width:100%;height:54px}
 
-.bazaar-month-chart li{flex-basis:36px;padding-inline:2px;font-size:.62rem}
-.bazaar-month-chart li strong{display:block;white-space:nowrap;font-size:.59rem}
-.bazaar-month-chart .bazaar-bar-plot{height:90px}
+.bazaar-chart-period{margin-top:9px}
+.bazaar-chart-period h3{margin:0;font-size:.8rem;color:#dbeafe}
+.bazaar-month-chart li{flex-basis:60px;padding:3px 4px;font-size:.75rem}
+.bazaar-month-chart li strong{display:block;white-space:nowrap;font-size:.7rem}
+.bazaar-month-chart .bazaar-bar-plot{height:66px}
+#bazaar-quick-summary .metric{padding:6px 8px;font-size:.87rem}
+#bazaar-quick-summary .metric strong{font-size:1.08rem}
+.bazaar-register .bazaar-col-name{width:clamp(82px,var(--bazaar-name-width,96px),175px)}
+.bazaar-register tr[data-bazaar-section] th{font-size:1rem}
+.bazaar-register thead th:has(time){font-size:.82rem;text-align:center}
+.bazaar-register [data-bazaar-date]{text-align:center;font-size:.88rem}
+.bazaar-register td[data-bazaar-total]:not(:nth-last-child(2)){text-align:center;font-size:.83rem}
