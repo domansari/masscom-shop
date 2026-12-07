@@ -1,7 +1,7 @@
 [Setup]
 AppId=MasscomShopOffline
 AppName=Masscom Shop Offline
-AppVersion=1.1.4
+AppVersion=1.1.5
 DefaultDirName={localappdata}\Programs\MasscomShop
 DefaultGroupName=Masscom Shop
 PrivilegesRequired=lowest

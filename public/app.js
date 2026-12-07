@@ -1685,19 +1685,23 @@ root.addEventListener('click',async event=>{
 function rentReceiptMarkup(receipt) {
   const rental=lease(receipt.lease_id);
   const renter=tenantFor(rental);
-  const lines=receipt.items.map(item=>{
-    const allocation=lease(item.lease_id);
-    return [escape(shopLabel(shop(allocation.shop_id))),paymentPeriod(item),money(item.amount)];
-  });
-  return '<article class="rent-receipt-paper"><header><img src="/dashboard-logo.png" alt="" width="62" height="44">'+
-    '<div><h2>किराये की रसीद</h2><p>मासकॉम इन्फोटेक सॉल्यूशंस</p></div>'+
-    '<dl><dt>रसीद नंबर</dt><dd>'+escape(receipt.receipt_number||receipt.id)+'</dd>'+
-    '<dt>जमा तारीख़</dt><dd>'+showDate(receipt.paid_on)+'</dd></dl></header>'+
-    '<div class="rent-receipt-details"><p><b>किरायेदार</b> '+escape(renter?.name||rental.tenant)+'</p>'+
-    '<p><b>भुगतान</b> '+escape(methods[receipt.method]||receipt.method)+'</p>'+
-    (receipt.transaction_id?'<p><b>UPI संदर्भ</b> '+escape(receipt.transaction_id)+'</p>':'')+'</div>'+
-    table(['दुकान','किराये का महीना','जमा राशि'],lines)+
-    '<footer><div>कुल जमा <strong>'+money(receipt.amount)+'</strong></div><span>अधिकृत हस्ताक्षर ____________________</span></footer></article>';
+  const periods=[...new Set(receipt.items.map(paymentPeriod))].join(', ');
+  const shops=[...new Set(receipt.items.map(item=>shopLabel(shop(lease(item.lease_id).shop_id))))].join(', ');
+  const displayId=receipt.receipt_number||receipt.id;
+  const amount=Number(receipt.amount/100).toLocaleString('hi-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+  return '<article class="rent-receipt-paper"><div class="rent-receipt-heading">'+
+    '<img src="/dashboard-logo.png" alt="लोगो" width="145" height="104"><h2>Receipt</h2></div>'+
+    '<div class="rent-receipt-reference"><p>नं <strong>'+escape(displayId)+'</strong></p>'+
+    '<p>दिनांक <strong>'+showDate(receipt.paid_on)+'</strong></p></div>'+
+    '<div class="rent-receipt-formline"><b>श्री</b><strong>'+escape(renter?.name||rental.tenant)+'</strong><b>से</b></div>'+
+    '<div class="rent-receipt-formline rent-receipt-period"><b>माह</b><strong>'+escape(periods)+'</strong>'+
+    '<b>दुकान संख्या</b><strong>'+escape(shops)+'</strong></div>'+
+    '<p class="rent-receipt-statement">का किराया प्राप्त किया ।</p>'+
+    '<p class="rent-receipt-method">'+escape(methods[receipt.method]||receipt.method)+
+    (receipt.transaction_id?' · UPI संदर्भ '+escape(receipt.transaction_id):'')+'</p>'+
+    '<footer><div class="rent-receipt-amount"><span>₹</span><strong>'+amount+'</strong></div>'+
+    '<div class="rent-receipt-signature"><span aria-hidden="true"></span><b>हस्ताक्षर प्राप्तकर्ता</b></div>'+
+    '<div class="rent-receipt-signature"><small>हस्ताक्षर</small><span aria-hidden="true"></span><b>अब्दुल मालिक अंसारी</b></div></footer></article>';
 }
 function confirmShopWhatsApp({description,phone,send,done,back}) {
   modal.innerHTML='<h2>WhatsApp नंबर की पुष्टि करें</h2><form><p>'+escape(description)+'</p>'+
