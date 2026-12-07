@@ -1,0 +1,20 @@
+name: Build Shop Android APK
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/shop-android.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify signed APK
+        run: bash android/build.sh
+      - name: Publish Android APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view shop-android-v1.0 >/dev/null 2>&1 || gh release create shop-android-v1.0 --target "$GITHUB_SHA" --title "Masscom Shop Android 1.0" --notes "Android 8+ launcher for shop.masscom.co.in." --latest=false
+          gh release upload shop-android-v1.0 android/out/Masscom-Shop-Android.apk --clobber
