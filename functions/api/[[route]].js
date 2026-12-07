@@ -200,7 +200,8 @@ async function importBazaarBackup(db,backup) {
     if (!row || !Number.isSafeInteger(row.id) || row.id<1 || rows.has(row.id) ||
         !['A','B','C','D','expense'].includes(row.section) || (row.section==='D')!==(row.id===36) ||
         typeof row.name!=='string' || !row.name.trim() || row.name.length>100) return invalid();
-    rows.set(row.id,row);
+    const name=row.id===24 && row.section==='B' && ['मोहड़ा','मोड़ा'].includes(row.name)?'मोहड़ा':row.name;
+    rows.set(row.id,{...row,name});
   }
 
   const keys=new Set();
@@ -220,7 +221,7 @@ async function importBazaarBackup(db,backup) {
     return incoming && (incoming.section!==current.section || incoming.name!==current.name);
   })) return send({error:'फ़ाइल में किसी मौजूदा पंक्ति का नाम या भाग अलग है। पंक्ति मिलाकर फिर कोशिश करें।'},409);
 
-  const rowJson=JSON.stringify(backup.rows);
+  const rowJson=JSON.stringify([...rows.values()]);
   const entryJson=JSON.stringify(backup.entries.map(entry=>{
     const row=rows.get(entry.row_id);
     return {...entry,section:row.section,name:row.name};
