@@ -307,3 +307,29 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row{
 body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fbeaec}
 
 .bazaar-register [data-bazaar-date]::placeholder{color:inherit;opacity:1}
+
+.bazaar-report .metrics{grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:8px}
+.bazaar-report .metric{display:grid;padding:8px;gap:4px}
+.bazaar-report .metric strong{margin-inline-start:0;font-size:1.1rem}
+#bazaar-report-filter{display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin:8px 0}
+#bazaar-report-filter label{margin:0}
+#bazaar-report-status:empty{display:none}
+.market-summary .toolbar .button{font-size:.78rem;padding:4px 9px}
+.bazaar-period-chart{margin:6px 0 0}
+.bazaar-period-chart figcaption{font-size:.8rem;font-weight:700}
+.bazaar-period-chart figcaption small{font-weight:400;margin-inline-start:4px;color:#cbd5e1}
+.bazaar-period-chart ul{
+  list-style:none;display:flex;margin:3px 0 0;padding:0;overflow-x:auto;
+  border:1px solid #ffffff26;border-radius:5px;background:#0b1426
+}
+.bazaar-period-chart li{flex:1 0 62px;text-align:center;padding:2px 3px;color:#e2e8f0;font-size:.68rem}
+.bazaar-period-chart time{font:inherit}
+.bazaar-bar-plot{position:relative;height:54px}
+.bazaar-bar-plot::before{
+  content:'';position:absolute;top:clamp(0px,var(--axis),calc(100% - 1px));inset-inline:0;border-top:1px solid #64748b
+}
+.bazaar-chart-bar{
+  position:absolute;top:var(--top);height:var(--height);inset-inline:20%;
+  border-radius:3px 3px 0 0;background:var(--bar)
+}
+.bazaar-chart-bar.bazaar-negative{border-radius:0 0 3px 3px}

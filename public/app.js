@@ -307,25 +307,96 @@ function updateBazaarTotals(panel) {
     cell.textContent=bazaarAmount.format((totals.get(cell.dataset.bazaarTotal)??0)/100);
   });
 }
-function bazaarSummaryMetrics() {
-  const {from}=bazaarRange??defaultBazaarRange();
-  const to=shiftBazaarDate(from,9);
+function bazaarSummaryMetrics(summary=bazaarSummary, range=bazaarRange??defaultBazaarRange(), selectedDay) {
   const metrics=[
-    ['आज की वसूली','today'],
-    ['इस महीने की वसूली','month'],
-    ['पखवाड़े की वसूली','period']
+    ['आज की वसूली','today',selectedDay && bazaarDateLabel(ledger.today)],
+    ...(selectedDay && selectedDay!==ledger.today?[['चुनी तारीख़ की वसूली','selectedDate',bazaarDateLabel(selectedDay)]]:[]),
+    ['पखवाड़े की वसूली','period',bazaarDateLabel(range.from)+' – '+bazaarDateLabel(range.to)],
+    ...(selectedDay?[['पहले पखवाड़े की वसूली','firstPeriod','01–10/'+selectedDay.slice(5,7)]]:[]),
+    ['महीने की वसूली','month',selectedDay && selectedDay.slice(5,7)+'/'+selectedDay.slice(0,4)],
+    ...(selectedDay?[['साल की वसूली','year',selectedDay.slice(0,4)]]:[])
   ];
-  return metrics.map(([label,key])=>'<div class="metric">'+label+
-    (key==='period'?'<small>'+bazaarDateLabel(from)+' – '+bazaarDateLabel(to)+'</small>':'')+
-    '<strong>'+(bazaarSummary?money(bazaarSummary[key]):'—')+'</strong></div>').join('');
+  return metrics.map(([label,key,detail])=>'<div class="metric">'+label+
+    (detail?'<small>'+detail+'</small>':'')+
+    '<strong>'+(summary?money(summary[key]):'—')+'</strong></div>').join('');
+}
+function bazaarPeriodChart(summary,range) {
+  if (!summary?.daily) return '';
+  const byDate=new Map(summary.daily.map(({date,amount})=>[date,amount]));
+  const dates=bazaarDates(range);
+  const amounts=dates.map(date=>byDate.get(date)??0);
+  const highest=Math.max(0,...amounts);
+  const lowest=Math.min(0,...amounts);
+  const span=highest-lowest||1;
+  const axis=highest/span*100;
+  const colors=['#60a5fa','#34d399','#fb923c','#c084fc','#f472b6','#facc15','#22d3ee'];
+  return '<figure class="bazaar-period-chart"><figcaption>पखवाड़े की दैनिक वसूली <small>खर्च घटाकर</small></figcaption>'+
+    '<ul style="--axis:'+axis+'%">'+dates.map((date,i)=>{
+      const amount=amounts[i];
+      const height=Math.abs(amount)/span*100;
+      const top=axis-(amount>0?height:0);
+      const sign=amount<0?' bazaar-negative':'';
+      return '<li><strong>'+money(amount)+'</strong><div class="bazaar-bar-plot" aria-hidden="true">'+
+        '<i class="bazaar-chart-bar'+sign+'" style="--top:'+top+'%;--height:'+height+'%;--bar:'+colors[i%colors.length]+'"></i></div>'+
+        '<time datetime="'+date+'" title="'+bazaarDateLabel(date)+'">'+bazaarDateLabel(date).slice(0,5)+'</time></li>';
+    }).join('')+'</ul></figure>';
+}
+function bazaarSummaryContent(summary,range,selectedDay) {
+  return '<div class="metrics">'+bazaarSummaryMetrics(summary,range,selectedDay)+'</div>'+
+    bazaarPeriodChart(summary,range);
 }
 async function refreshBazaarSummary(range) {
   const request=++bazaarSummaryRequest;
   const summary=await api('bazaar-register?'+new URLSearchParams({...range,summary:'1'}));
   if (request!==bazaarSummaryRequest || bazaarRange!==range) return;
   bazaarSummary=summary;
-  const metrics=document.querySelector('.market-summary .metrics');
-  if (metrics) metrics.innerHTML=bazaarSummaryMetrics();
+  const report=document.querySelector('#bazaar-quick-summary');
+  if (report) report.innerHTML=bazaarSummaryContent(summary,range);
+}
+function bazaarReportRange(month,segment) {
+  const first=segment===1?1:segment===2?11:21;
+  const last=segment===1?10:segment===2?20:new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).getUTCDate();
+  return {from:month+'-'+String(first).padStart(2,'0'),to:month+'-'+last};
+}
+function bindBazaarReport() {
+  const form=document.querySelector('#bazaar-report-filter');
+  const output=document.querySelector('#bazaar-report-output');
+  const status=document.querySelector('#bazaar-report-status');
+  const {date,month,segment}=form.elements;
+  const getSegment=value=>String(Math.min(3,Math.ceil(Number(value.slice(8))/10)));
+  let request=0;
+  async function update() {
+    if (!form.reportValidity()) return;
+    const current=++request;
+    const selectedDay=date.value;
+    const range=bazaarReportRange(month.value,Number(segment.value));
+    output.innerHTML=bazaarSummaryContent(null,range,selectedDay);
+    status.textContent='सारांश लोड हो रहा है…';
+    try {
+      const summary=await api('bazaar-register?'+new URLSearchParams({...range,day:selectedDay,summary:'1'}));
+      if (current!==request || !output.isConnected) return;
+      output.innerHTML=bazaarSummaryContent(summary,range,selectedDay);
+      status.textContent='';
+    } catch (failure) {
+      if (current===request && output.isConnected) status.textContent=failure.message;
+    }
+  }
+  date.onchange=()=>{
+    if (!date.value) return;
+    month.value=date.value.slice(0,7);
+    segment.value=getSegment(date.value);
+    void update();
+  };
+  month.onchange=()=>{
+    if (!month.value) return;
+    date.value=month.value===ledger.today.slice(0,7)?ledger.today:month.value+'-01';
+    segment.value=getSegment(date.value);
+    void update();
+  };
+  segment.onchange=()=>void update();
+  form.onsubmit=event=>{event.preventDefault();void update();};
+  segment.value=getSegment(date.value);
+  void update();
 }
 async function loadBazaarRows(range=bazaarRange??defaultBazaarRange()) {
   bazaarRange=range;
@@ -391,31 +462,33 @@ function bazaarRegisterPanel() {
     group('expense')+subtotal('E — खर्च · कुल','expense')+
     '</tbody><tfoot>'+subtotal('कुल (खर्च घटाकर)','all')+'</tfoot></table></div>'+backupControls+'</section>';
 }
+function bazaarPasswordField(required=true) {
+  return '<label>एडमिन पासवर्ड<input type="password" name="password" minlength="8" maxlength="20" autocomplete="current-password"'+
+    (required?' required':'')+'></label>';
+}
 function editBazaarRow(row) {
   const requestId=crypto.randomUUID();
   const sectionField=row?'':'<label>भाग<select name="section"><option value="A">A — कमीशन एजेंट</option><option value="C">C — सब्ज़ी (आलू बोरी / प्याज बोरी)</option>'+
     '<option value="expense">E — खर्च</option></select></label>';
   modal.innerHTML='<h2>'+(row?'पंक्ति संपादित करें':'नई पंक्ति जोड़ें')+'</h2><form>'+sectionField+
-    '<label>नाम<input name="name" required maxlength="100" value="'+escape(row?.name??'')+'"></label>'+
+    '<label>नाम<input name="name" required maxlength="100" value="'+escape(row?.name??'')+'"></label>'+(row?'':bazaarPasswordField())+
     '<p class="error" role="alert"></p><div class="toolbar">'+
     (row?.removable?'<button type="button" id="bazaar-delete-row">पंक्ति हटाएँ</button>':'')+
     '<button type="button" id="bazaar-row-cancel">रद्द करें</button>'+
     '<button class="primary" type="submit">सेव करें</button></div></form>';
   modal.querySelector('#bazaar-row-cancel').onclick=()=>modal.close();
   const deleteButton=modal.querySelector('#bazaar-delete-row');
-  deleteButton?.addEventListener('click',async ()=>{
-    if (!window.confirm('“'+row.name+'” और इसकी सभी तारीख़ों की एंट्रियाँ शीट से हटाएँ?')) return;
-    const buttons=[...modal.querySelectorAll('button')];
-    buttons.forEach(button=>{button.disabled=true;});
-    try {
-      await api('bazaar-register',{action:'delete-row',id:row.id,version:row.version});
+  deleteButton?.addEventListener('click',()=>{
+    modal.innerHTML='<h2>पंक्ति हटाएँ</h2><form><p>'+escape(row.name)+
+      ' और इसकी सभी तारीख़ों की एंट्रियाँ शीट से हटेंगी।</p>'+bazaarPasswordField()+
+      '<p class="error" role="alert"></p><div class="toolbar"><button type="button">रद्द करें</button>'+
+      '<button class="primary" type="submit">पंक्ति हटाएँ</button></div></form>';
+    modal.querySelector('button[type=button]').onclick=()=>modal.close();
+    modal.querySelector('form').onsubmit=event=>submit(event,async ({password})=>{
+      await api('bazaar-register',{action:'delete-row',id:row.id,version:row.version,password});
       modal.close();
       await loadBazaarRows();
-    } catch (failure) {
-      modal.querySelector('.error').textContent=failure.message;
-    } finally {
-      buttons.forEach(button=>{button.disabled=false;});
-    }
+    });
   });
   modal.querySelector('form').onsubmit=event=>submit(event,async values=>{
     await api('bazaar-register',{action:'row',id:row?.id,version:row?.version,...values,requestId});
@@ -518,10 +591,11 @@ function importBazaarDialog() {
   modal.innerHTML='<h2>बाज़ार बैकअप इम्पोर्ट</h2><form>'+
     '<p>बाज़ार की JSON बैकअप या CSV फ़ाइल चुनें। पुराने डेटा के लिए CSV इम्पोर्ट टेम्पलेट में तारीख़ और राशि भरें। पहले से भरी एंट्रियाँ सुरक्षित रहेंगी।</p>'+
     '<label>बैकअप फ़ाइल<input type="file" name="file" accept=".json,.csv,application/json,text/csv" required></label>'+
+    '<p>नई या हटाई गई पंक्तियाँ जोड़ने वाले बैकअप के लिए एडमिन पासवर्ड भरें।</p>'+bazaarPasswordField(false)+
     '<p class="error" role="alert"></p><div class="toolbar"><button type="button">रद्द करें</button>'+
     '<button class="primary" type="submit">इम्पोर्ट करें</button></div></form>';
   modal.querySelector('button[type=button]').onclick=()=>modal.close();
-  modal.querySelector('form').onsubmit=event=>submit(event,async ({file})=>{
+  modal.querySelector('form').onsubmit=event=>submit(event,async ({file,password})=>{
     let backup;
     const content=await file.text();
     if (/\.csv$/i.test(file.name)) backup=readBazaarCsv(content);
@@ -529,7 +603,7 @@ function importBazaarDialog() {
       try {backup=JSON.parse(content);}
       catch {throw new Error('बाज़ार की सही JSON बैकअप फ़ाइल चुनें।');}
     }
-    const {inserted,skipped}=await api('bazaar-register',{action:'import',backup});
+    const {inserted,skipped}=await api('bazaar-register',{action:'import',backup,password});
     modal.close();
     await loadBazaarRows();
     const status=document.querySelector('#bazaar-backup-status');
@@ -694,10 +768,23 @@ function render(error = '') {
     return;
   }
   const route = location.hash.slice(1);
-  const activeNav = route==='markets' ? marketNav : rentNav;
+  const activeNav = ['markets','bazaar-summary'].includes(route) ? marketNav : rentNav;
   for (const tab of [rentNav, marketNav]) {
     if (tab===activeNav) tab.setAttribute('aria-current','location');
     else tab.removeAttribute('aria-current');
+  }
+  if (route==='bazaar-summary') {
+    root.innerHTML=dashboardHero('बाज़ार प्रबंधन')+
+      '<section class="panel market-summary bazaar-report"><div class="toolbar"><h2>बाज़ार वसूली का सारांश</h2>'+
+      '<a class="button" href="#markets">बाज़ार वसूली रजिस्टर</a></div>'+
+      '<form id="bazaar-report-filter"><label>तारीख़<input type="date" name="date" required value="'+ledger.today+'"></label>'+
+      '<label>महीना<input type="month" name="month" required value="'+ledger.today.slice(0,7)+'"></label>'+
+      '<label>पखवाड़ा<select name="segment"><option value="1">1–10</option><option value="2">11–20</option>'+
+      '<option value="3">21–महीने का अंत</option></select></label><button type="submit">दिखाएँ</button></form>'+
+      '<p id="bazaar-report-status" role="status"></p><div id="bazaar-report-output"></div></section>';
+    startDashboardClock();
+    bindBazaarReport();
+    return;
   }
   if (route==='tenants/deposits') tenantTab='deposits';
   const toolbar = (title,tools='')=>'<div class="toolbar"><h2>'+title+'</h2><div>'+tools+'</div></div>';
@@ -1010,8 +1097,8 @@ function render(error = '') {
   }
   const pageHeader = isMarketPage
     ? dashboardHero('बाज़ार प्रबंधन')+
-      '<section class="panel market-summary">'+toolbar('बाज़ार का सारांश')+
-      '<div class="metrics">'+bazaarSummaryMetrics()+'</div></section>'
+      '<section class="panel market-summary">'+toolbar('बाज़ार का सारांश','<a class="button" href="#bazaar-summary">विस्तृत वसूली सारांश</a>')+
+      '<div id="bazaar-quick-summary">'+bazaarSummaryContent(bazaarSummary,bazaarRange??defaultBazaarRange())+'</div></section>'
     : '<div class="toolbar"><a class="button" href="#dashboard">← डैशबोर्ड</a></div>';
   root.innerHTML = pageHeader+(isMarketPage ? body : '<section class="panel">'+body+'</section>');
   if (route==='markets') bindBazaarRegister();
