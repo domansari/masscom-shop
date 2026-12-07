@@ -1778,7 +1778,7 @@ function receiptPdfBlob(jpeg,width,height) {
     'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
   return new Blob(parts,{type:'application/pdf'});
 }
-async function downloadRentReceipt(paper,filename) {
+async function createRentReceiptPdf(paper) {
   // Lay out at a fixed width so the downloaded receipt is independent of screen size.
   const staging=document.createElement('div');
   staging.style.cssText='position:fixed;left:-2000px;top:0;width:900px;pointer-events:none';
@@ -1818,11 +1818,11 @@ async function downloadRentReceipt(paper,filename) {
     }
     const walker=document.createTreeWalker(copy,NodeFilter.SHOW_TEXT);
     const range=document.createRange();
-    const graphemes=new Intl.Segmenter('hi',{granularity:'grapheme'});
     while(walker.nextNode()){
       const node=walker.currentNode;
       const style=getComputedStyle(node.parentElement);
       const runs=[];
+      const graphemes=new Intl.Segmenter('hi',{granularity:'grapheme'});
       for(const {segment,index} of graphemes.segment(node.data)){
         range.setStart(node,index);
         range.setEnd(node,index+segment.length);
@@ -1849,18 +1849,32 @@ async function downloadRentReceipt(paper,filename) {
     }
     const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.96));
     if(!jpeg)throw new Error('PDF raster failed');
-    const pdf=receiptPdfBlob(await jpeg.arrayBuffer(),canvas.width,canvas.height);
-    const url=URL.createObjectURL(pdf);
-    const link=document.createElement('a');
-    link.href=url;
-    link.download=filename;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(()=>URL.revokeObjectURL(url),30000);
+    return receiptPdfBlob(await jpeg.arrayBuffer(),canvas.width,canvas.height);
   } finally {
     staging.remove();
   }
+}
+function saveRentReceiptPdf(pdf,filename) {
+  const url=URL.createObjectURL(pdf);
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+async function rentReceiptPdfPayload(markup) {
+  const template=document.createElement('template');
+  template.innerHTML=markup;
+  const pdf=await createRentReceiptPdf(template.content.firstElementChild);
+  if(pdf.size>3*1024*1024)throw new Error('रसीद PDF का आकार बहुत बड़ा है।');
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result.split(',')[1]);
+    reader.onerror=()=>reject(new Error('रसीद PDF तैयार नहीं हुई।'));
+    reader.readAsDataURL(pdf);
+  });
 }
 function openRentReceipt(id,confirmOnSave=false) {
   const receipt=receiptRows().find(item=>item.id===id);
@@ -1893,7 +1907,7 @@ function openRentReceipt(id,confirmOnSave=false) {
       const filename=('रसीद '+(receipt.receipt_number||receipt.id)+' - '+(renter?.name||rental.tenant))
         .replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').slice(0,170)+'.pdf';
       button.disabled=true;
-      try {await downloadRentReceipt(modal.querySelector('.rent-receipt-paper'),filename);}
+      try {saveRentReceiptPdf(await createRentReceiptPdf(modal.querySelector('.rent-receipt-paper')),filename);}
       catch {modal.querySelector('[role=status]').textContent='PDF डाउनलोड नहीं बना। फिर कोशिश करें या प्रिंट से PDF सेव करें।';}
       finally {button.disabled=false;}
     };
@@ -1903,10 +1917,15 @@ function openRentReceipt(id,confirmOnSave=false) {
   const confirm=()=>confirmShopWhatsApp({
     description:'किराया रसीद '+(receipt.receipt_number||receipt.id)+' · '+(renter?.name||rental.tenant)+' · '+money(receipt.amount),
     phone:renter?.phone||rental.phone,
-    send:phone=>api('send-rent-receipt',{id,phone,requestId}),
+    send:async phone=>{
+      let pdf;
+      try {pdf=await rentReceiptPdfPayload(markup);}
+      catch {throw new Error('WhatsApp के लिए रसीद PDF तैयार नहीं हुई। फिर कोशिश करें।');}
+      await api('send-rent-receipt',{id,phone,requestId,pdf});
+    },
     done:()=>{
       requestId=crypto.randomUUID();
-      draw('Meta ने WhatsApp रसीद स्वीकार की। पहुँचने की पुष्टि बाकी है।');
+      draw('Meta ने PDF सहित WhatsApp रसीद स्वीकार की। पहुँचने की पुष्टि बाकी है।');
     },
     back:()=>draw()
   });

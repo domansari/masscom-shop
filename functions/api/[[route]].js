@@ -599,7 +599,7 @@ export async function onRequest({request,env}) {
       if (env.SHOP_LOCAL_MODE) return send({error:'WhatsApp भेजने के लिए ऑनलाइन Shop ऐप खोलें।'},503);
       const token=env.WHATSAPP_ACCESS_TOKEN;
       const sender=text(env.WHATSAPP_PHONE_NUMBER_ID,64);
-      const template=text(env.WHATSAPP_RECEIPT_TEMPLATE_NAME||'rent_receipt_hi',512);
+      const template=text(env.WHATSAPP_RECEIPT_PDF_TEMPLATE_NAME||'rent_receipt_pdf_hi',512);
       const version=text(env.WHATSAPP_GRAPH_API_VERSION||'v27.0',12);
       if (typeof token!=='string' || token.length<20 || !/^\d{5,30}$/.test(sender) ||
           !/^[a-z0-9_]+$/.test(template) || !/^v\d+\.\d+$/.test(version)) {
@@ -612,16 +612,15 @@ export async function onRequest({request,env}) {
         WHERE p.receipt_group=? OR (p.receipt_group IS NULL AND p.id=?) ORDER BY p.rowid`).bind(data.id,data.id).all();
       const receipt=items.find(item=>item.id===data.id);
       if (!receipt) return send({error:'किराये की रसीद नहीं मिली।'},404);
-      const labels={Cash:'नकद',UPI:'यूपीआई','Bank Transfer':'बैंक ट्रांसफ़र',Cheque:'चेक'};
-      const periods=[...new Set(items.map(item=>item.month))].sort().map(month=>month==='opening'?'शुरुआती बकाया':
-        new Intl.DateTimeFormat('hi-IN',{timeZone:'UTC',month:'long',year:'numeric'}).format(new Date(month+'-01T00:00:00Z')));
-      const shops=[...new Set(items.map(item=>item.market+' / '+item.shop))];
-      const asLine=value=>String(value).replace(/\s+/g,' ').trim().slice(0,350)||'—';
-      const total=items.reduce((sum,item)=>sum+item.amount,0);
-      const params=[receipt.tenant,receipt.receipt_number||receipt.id,
-        receipt.paid_on.split('-').reverse().join('/'),shops.join(', '),periods.join(', '),
-        (total/100).toLocaleString('hi-IN',{minimumFractionDigits:2,maximumFractionDigits:2}),
-        labels[receipt.method]||receipt.method].map(asLine);
+      if (typeof data.pdf!=='string' || data.pdf.length>4*1024*1024 ||
+          !/^JVBERi0[A-Za-z0-9+/]*={0,2}$/.test(data.pdf) || data.pdf.length%4!==0) {
+        return send({error:'सही रसीद PDF जोड़ें।'},400);
+      }
+      const pdf=Uint8Array.from(atob(data.pdf),char=>char.charCodeAt(0));
+      const filename='Receipt-'+String(receipt.receipt_number||receipt.id)
+        .replace(/[^\p{L}\p{N}._-]+/gu,'-').slice(0,100)+'.pdf';
+      const params=[receipt.tenant,receipt.receipt_number||receipt.id]
+        .map(value=>String(value).replace(/\s+/g,' ').trim().slice(0,350)||'—');
       await db.prepare(`CREATE TABLE IF NOT EXISTS rent_receipt_whatsapp_requests (
         id TEXT PRIMARY KEY, target TEXT NOT NULL, message_id TEXT, created_at INTEGER NOT NULL)`).run();
       const target=hex(await digest(receipt.id+':'+phone));
@@ -633,12 +632,27 @@ export async function onRequest({request,env}) {
         return prior?.message_id?send({accepted:true,message_id:prior.message_id}):
           send({error:'इस अनुरोध की पुष्टि बाकी है। दोबारा भेजने से पहले WhatsApp की स्थिति जाँचें।'},409);
       }
+      let mediaId;
+      try {
+        const form=new FormData();
+        form.set('messaging_product','whatsapp');
+        form.set('file',new Blob([pdf],{type:'application/pdf'}),filename);
+        const upload=await fetch('https://graph.facebook.com/'+version+'/'+sender+'/media',{
+          method:'POST',headers:{Authorization:'Bearer '+token},body:form
+        });
+        const media=await upload.json();
+        if(!upload.ok || !/^\d+$/.test(media.id))throw new Error('Meta media upload failed');
+        mediaId=media.id;
+      } catch {
+        await db.prepare('DELETE FROM rent_receipt_whatsapp_requests WHERE id=?').bind(data.requestId).run();
+        return send({error:'WhatsApp पर PDF अपलोड नहीं हुई। फिर कोशिश करें।'},502);
+      }
       let result,response;
       try {
         response=await fetch('https://graph.facebook.com/'+version+'/'+sender+'/messages',{
           method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
           body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:'91'+phone,type:'template',
-            template:{name:template,language:{code:'hi'},components:[{type:'body',
+            template:{name:template,language:{code:'hi'},components:[{type:'header',parameters:[{type:'document',document:{id:mediaId,filename}}]},{type:'body',
               parameters:params.map(value=>({type:'text',text:value}))}]}})
         });
         result=await response.json();
@@ -648,7 +662,7 @@ export async function onRequest({request,env}) {
       if (!response.ok || !result.messages?.[0]?.id) {
         if (response.status<500 && result.error) await db.prepare('DELETE FROM rent_receipt_whatsapp_requests WHERE id=?').bind(data.requestId).run();
         const code=String(result.error?.code||'');
-        return send({error:'WhatsApp ने रसीद स्वीकार नहीं की। नंबर और स्वीकृत Hindi रसीद टेम्पलेट जाँचें।'+
+        return send({error:'WhatsApp ने रसीद स्वीकार नहीं की। नंबर और स्वीकृत Hindi PDF रसीद टेम्पलेट जाँचें।'+
           (/^\d+$/.test(code)?' Meta कोड '+code+'।':'')},502);
       }
       await db.prepare('UPDATE rent_receipt_whatsapp_requests SET message_id=? WHERE id=?')
