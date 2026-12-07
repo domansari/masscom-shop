@@ -307,20 +307,22 @@ function updateBazaarTotals(panel) {
     cell.textContent=bazaarAmount.format((totals.get(cell.dataset.bazaarTotal)??0)/100);
   });
 }
-function bazaarSummaryMetrics(summary=bazaarSummary, range=bazaarRange??defaultBazaarRange(), selectedDay) {
-  const metrics=[
-    ['आज की वसूली','today',selectedDay && bazaarDateLabel(ledger.today)],
-    ...(selectedDay && selectedDay!==ledger.today?[['चुनी तारीख़ की वसूली','selectedDate',bazaarDateLabel(selectedDay)]]:[]),
+function bazaarSummaryMetrics(summary,range,month) {
+  const metrics=month?[
+    ['आज की वसूली','today',bazaarDateLabel(ledger.today)],
+    ['पहले पखवाड़े की वसूली','firstPeriod','01–10/'+month.slice(5)],
+    ['महीने की वसूली','month',month.slice(5)+'/'+month.slice(0,4)],
+    ['साल की वसूली','year',month.slice(0,4)]
+  ]:[
+    ['आज की वसूली','today'],
     ['पखवाड़े की वसूली','period',bazaarDateLabel(range.from)+' – '+bazaarDateLabel(range.to)],
-    ...(selectedDay?[['पहले पखवाड़े की वसूली','firstPeriod','01–10/'+selectedDay.slice(5,7)]]:[]),
-    ['महीने की वसूली','month',selectedDay && selectedDay.slice(5,7)+'/'+selectedDay.slice(0,4)],
-    ...(selectedDay?[['साल की वसूली','year',selectedDay.slice(0,4)]]:[])
+    ['महीने की वसूली','month']
   ];
   return metrics.map(([label,key,detail])=>'<div class="metric">'+label+
     (detail?'<small>'+detail+'</small>':'')+
     '<strong>'+(summary?money(summary[key]):'—')+'</strong></div>').join('');
 }
-function bazaarPeriodChart(summary,range,monthly=false) {
+function bazaarMonthChart(summary,range) {
   if (!summary?.daily) return '';
   const byDate=new Map(summary.daily.map(({date,amount})=>[date,amount]));
   const dates=bazaarDates(range);
@@ -330,8 +332,7 @@ function bazaarPeriodChart(summary,range,monthly=false) {
   const span=highest-lowest||1;
   const axis=highest/span*100;
   const colors=['#60a5fa','#34d399','#fb923c','#c084fc','#f472b6','#facc15','#22d3ee'];
-  return '<figure class="bazaar-period-chart'+(monthly?' bazaar-month-chart':'')+'"><figcaption>'+
-    (monthly?'महीने की दैनिक वसूली':'पखवाड़े की दैनिक वसूली')+' <small>खर्च घटाकर</small></figcaption>'+
+  return '<figure class="bazaar-period-chart bazaar-month-chart"><figcaption>महीने की दैनिक वसूली <small>खर्च घटाकर</small></figcaption>'+
     '<ul>'+dates.map((date,i)=>{
       const amount=amounts[i];
       const height=Math.abs(amount)/span*100;
@@ -343,12 +344,9 @@ function bazaarPeriodChart(summary,range,monthly=false) {
         '<time datetime="'+date+'" title="'+bazaarDateLabel(date)+'">'+bazaarDateLabel(date).slice(0,5)+'</time></li>';
     }).join('')+'</ul></figure>';
 }
-function bazaarSummaryContent(summary,range,selectedDay) {
-  return '<div class="metrics">'+bazaarSummaryMetrics(summary,range,selectedDay)+'</div>'+
-    bazaarPeriodChart(summary,selectedDay?{
-      from:selectedDay.slice(0,7)+'-01',
-      to:bazaarReportRange(selectedDay.slice(0,7),3).to
-    }:range,Boolean(selectedDay));
+function bazaarSummaryContent(summary,range,month) {
+  return '<div class="metrics">'+bazaarSummaryMetrics(summary,range,month)+'</div>'+
+    (month?bazaarMonthChart(summary,range):'');
 }
 async function refreshBazaarSummary(range) {
   const request=++bazaarSummaryRequest;
@@ -358,49 +356,31 @@ async function refreshBazaarSummary(range) {
   const report=document.querySelector('#bazaar-quick-summary');
   if (report) report.innerHTML=bazaarSummaryContent(summary,range);
 }
-function bazaarReportRange(month,segment) {
-  const first=segment===1?1:segment===2?11:21;
-  const last=segment===1?10:segment===2?20:new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).getUTCDate();
-  return {from:month+'-'+String(first).padStart(2,'0'),to:month+'-'+last};
-}
 function bindBazaarReport() {
   const form=document.querySelector('#bazaar-report-filter');
   const output=document.querySelector('#bazaar-report-output');
   const status=document.querySelector('#bazaar-report-status');
-  const {date,month,segment}=form.elements;
-  const getSegment=value=>String(Math.min(3,Math.ceil(Number(value.slice(8))/10)));
+  const {year,month}=form.elements;
   let request=0;
   async function update() {
     if (!form.reportValidity()) return;
     const current=++request;
-    const selectedDay=date.value;
-    const range=bazaarReportRange(month.value,Number(segment.value));
-    output.innerHTML=bazaarSummaryContent(null,range,selectedDay);
+    const selectedMonth=String(Number(year.value))+'-'+month.value;
+    const last=new Date(Date.UTC(Number(year.value),Number(month.value),0)).getUTCDate();
+    const range={from:selectedMonth+'-01',to:selectedMonth+'-'+last};
+    output.innerHTML=bazaarSummaryContent(null,range,selectedMonth);
     status.textContent='सारांश लोड हो रहा है…';
     try {
-      const summary=await api('bazaar-register?'+new URLSearchParams({...range,day:selectedDay,summary:'1',chart:'month'}));
+      const summary=await api('bazaar-register?'+new URLSearchParams({...range,day:range.from,summary:'1',chart:'month'}));
       if (current!==request || !output.isConnected) return;
-      output.innerHTML=bazaarSummaryContent(summary,range,selectedDay);
+      output.innerHTML=bazaarSummaryContent(summary,range,selectedMonth);
       status.textContent='';
     } catch (failure) {
       if (current===request && output.isConnected) status.textContent=failure.message;
     }
   }
-  date.onchange=()=>{
-    if (!date.value) return;
-    month.value=date.value.slice(0,7);
-    segment.value=getSegment(date.value);
-    void update();
-  };
-  month.onchange=()=>{
-    if (!month.value) return;
-    date.value=month.value===ledger.today.slice(0,7)?ledger.today:month.value+'-01';
-    segment.value=getSegment(date.value);
-    void update();
-  };
-  segment.onchange=()=>void update();
+  year.onchange=month.onchange=()=>void update();
   form.onsubmit=event=>{event.preventDefault();void update();};
-  segment.value=getSegment(date.value);
   void update();
 }
 async function loadBazaarRows(range=bazaarRange??defaultBazaarRange()) {
@@ -782,10 +762,12 @@ function render(error = '') {
     root.innerHTML=dashboardHero('बाज़ार प्रबंधन')+
       '<section class="panel market-summary bazaar-report"><div class="toolbar"><h2>बाज़ार वसूली का सारांश</h2>'+
       '<a class="button" href="#markets">बाज़ार वसूली रजिस्टर</a></div>'+
-      '<form id="bazaar-report-filter"><label>तारीख़<input type="date" name="date" required value="'+ledger.today+'"></label>'+
-      '<label>महीना<input type="month" name="month" required value="'+ledger.today.slice(0,7)+'"></label>'+
-      '<label>पखवाड़ा<select name="segment"><option value="1">1–10</option><option value="2">11–20</option>'+
-      '<option value="3">21–महीने का अंत</option></select></label><button type="submit">दिखाएँ</button></form>'+
+      '<form id="bazaar-report-filter"><label>साल<input type="number" name="year" min="1000" max="9998" step="1" required value="'+ledger.today.slice(0,4)+'"></label>'+
+      '<label>महीना<select name="month">'+
+      ['जनवरी','फ़रवरी','मार्च','अप्रैल','मई','जून','जुलाई','अगस्त','सितंबर','अक्टूबर','नवंबर','दिसंबर'].map((label,index)=>{
+        const month=String(index+1).padStart(2,'0');
+        return '<option value="'+month+'"'+(month===ledger.today.slice(5,7)?' selected':'')+'>'+label+'</option>';
+      }).join('')+'</select></label><button type="submit">दिखाएँ</button></form>'+
       '<p id="bazaar-report-status" role="status"></p><div id="bazaar-report-output"></div></section>';
     startDashboardClock();
     bindBazaarReport();
