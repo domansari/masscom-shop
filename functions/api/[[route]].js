@@ -1,3 +1,4 @@
+import {ensureBackupTables,shopBackupRoute,shopDriveCallback} from '../../lib/shop-backup.js';
 const sessionCookie = 'shop_session';
 const day = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata'}).format(new Date());
 const monthValid = value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
@@ -423,6 +424,7 @@ export async function onRequest({request,env}) {
     return webhookResponse('Method not allowed',405);
   }
   if (!db) return send({error:'Cloudflare का D1 सेटअप अभी बाकी है।'},503);
+  if (route==='shop-drive-callback') return shopDriveCallback(env,request,url);
   if (method !== 'GET' && (method !== 'POST' || request.headers.get('Origin') !== url.origin)) {
     return send({error:'यह अनुरोध स्वीकार नहीं किया गया।'},403);
   }
@@ -516,6 +518,10 @@ export async function onRequest({request,env}) {
       return send({error:'कृपया लॉगिन करें।'},401);
     }
     if (route==='bazaar-register') return await bazaarRegister(db,method,data,url.searchParams,request);
+    if (route==='shop-backup') {
+      await ensureBackupTables(db);
+      return await shopBackupRoute({db,env,request,url,data,verify:password=>verifyPassword(db,request,password)});
+    }
     if (method === 'POST' && route === 'logout') {
       await db.prepare('DELETE FROM sessions WHERE id=?').bind(id).run();
       return send({ok:true},200,'');
@@ -1049,6 +1055,7 @@ export async function onRequest({request,env}) {
     if (/UNIQUE constraint failed: payments\.receipt_number|payments_receipt_number_unique/.test(String(error))) {
       return send({error:'यह रसीद नंबर पहले से दर्ज है। दूसरा नंबर डालें।'},409);
     }
+    if (route==='shop-backup' && /Google Drive/.test(String(error))) return send({error:error.message},502);
     console.error('Shop API request failed', route, error.name);
     return send({error:'काम पूरा नहीं हो सका। कृपया फिर कोशिश करें।'},500);
   }

@@ -375,3 +375,11 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fb
 .bazaar-fortnight-donut .bazaar-donut-legend li{font-size:.78rem;padding:5px;gap:5px}
 @media(max-width:780px){.bazaar-fortnight-donut .bazaar-donut-legend{grid-template-columns:1fr}}
 @media(max-width:520px){.bazaar-fortnight-donut .bazaar-donut-overview{grid-template-columns:1fr}}
+
+.shop-backup-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}
+.shop-backup-grid h3{margin:0 0 4px}
+.shop-backup-grid button{margin:3px 0;font-size:.83rem}
+.shop-backup-panel nav{display:flex;gap:5px;flex-wrap:wrap}
+#shop-backup-status:empty,#bazaar-backup-status:empty{display:none}
+#shop-drive-files select{width:100%;margin-top:6px}
+#bazaar-backup-tab{font-size:1.1rem;line-height:1.15}

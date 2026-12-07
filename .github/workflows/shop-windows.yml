@@ -1,0 +1,52 @@
+name: Build Shop Windows installer
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/shop-windows.yml'
+      - 'desktop/**'
+      - 'functions/**'
+      - 'lib/**'
+      - 'public/**'
+      - 'schema.sql'
+      - 'migrations/**'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Stage offline app
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory desktop-stage | Out-Null
+          Copy-Item public,functions,lib,migrations,desktop -Destination desktop-stage -Recurse
+          Copy-Item schema.sql -Destination desktop-stage
+          Copy-Item desktop/Launch-MasscomShop.ps1 -Destination desktop-stage
+          Copy-Item (Get-Command node.exe).Source -Destination desktop-stage/node.exe
+          $env:SHOP_DATA_DIR = Join-Path $env:RUNNER_TEMP 'masscom-shop-smoke'
+          $env:SHOP_LOCAL_PASSWORD = [guid]::NewGuid().ToString('N').Substring(0,16)
+          $process = Start-Process desktop-stage/node.exe -ArgumentList 'desktop-stage/desktop/server.mjs' -PassThru
+          try {
+            Start-Sleep -Seconds 3
+            if ((Invoke-WebRequest http://localhost:35071/__masscom_shop_local).Content -ne 'masscom-shop-offline') { throw 'Offline smoke test failed.' }
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id }
+          }
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) { choco install innosetup --version=6.5.4 --yes --no-progress }
+          & $compiler desktop/setup.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Masscom-Shop-Offline-Setup
+          path: dist/Masscom-Shop-Offline-Setup.exe
+          if-no-files-found: error

@@ -464,12 +464,6 @@ function bazaarRegisterPanel() {
   if (!bazaarRows || bazaarLoading) return start+'<p role="status">बाज़ार की पंक्तियाँ लोड हो रही हैं…</p></section>';
   const dates=bazaarDates(range);
   const dateClass=date=>[2,6].includes(new Date(date).getUTCDay())?' class="bazaar-highlight"':'';
-  const backupControls='<div class="bazaar-backup">'+
-    '<button type="button" id="bazaar-csv">दिख रही शीट का CSV</button>'+
-    '<button type="button" id="bazaar-template">CSV इम्पोर्ट टेम्पलेट</button>'+
-    '<button type="button" id="bazaar-export">JSON बैकअप डाउनलोड</button>'+
-    '<button type="button" id="bazaar-import">CSV / JSON इम्पोर्ट</button>'+
-    '<p id="bazaar-backup-status" role="status"></p></div>';
   const subtotal=(label,group)=>'<tr class="bazaar-total" data-bazaar-subtotal="'+group+'"><th scope="row" colspan="3">'+label+'</th>'+
     [...dates,'total'].map(date=>'<td'+dateClass(date)+' data-bazaar-total="'+group+':'+date+'"></td>').join('')+'<td></td></tr>';
   const renderRow=(row,index)=>{
@@ -495,7 +489,7 @@ function bazaarRegisterPanel() {
     group('A')+subtotal('A — कमीशन एजेंट · कुल','A')+group('B')+
     group('C')+subtotal('C — आलू बोरी / प्याज बोरी · कुल','C')+group('D')+
     group('expense')+subtotal('E — खर्च · कुल','expense')+
-    '</tbody><tfoot>'+subtotal('कुल (खर्च घटाकर)','all')+'</tfoot></table></div>'+backupControls+'</section>';
+    '</tbody><tfoot>'+subtotal('कुल (खर्च घटाकर)','all')+'</tfoot></table></div></section>';
 }
 function bazaarPasswordField(required=true) {
   return '<label>एडमिन पासवर्ड<input type="password" name="password" minlength="8" maxlength="20" autocomplete="current-password"'+
@@ -703,28 +697,9 @@ function bindBazaarRegister() {
     const results=await Promise.all(cells.filter(input=>pending.has(input) || input.value!==input.defaultValue || !input.validity.valid).map(saveCell));
     return results.every(Boolean);
   }
-  for (const id of ['bazaar-csv','bazaar-template','bazaar-export']) {
-    const button=panel.querySelector('#'+id);
-    button?.addEventListener('click',async ()=>{
-      button.disabled=true;
-      try {
-        if (!await saveChanges()) return;
-        if (id==='bazaar-export') {
-          const backup=await api('bazaar-register?backup=1');
-          downloadBazaarFile(JSON.stringify(backup,null,2),'application/json','json');
-        } else {
-          const template=id==='bazaar-template';
-          downloadBazaarFile(bazaarSheetCsv(panel,template),'text/csv;charset=utf-8','csv',template?'bazaar-template':'bazaar-sheet');
-        }
-      } catch(failure) {
-        error.textContent=failure.message;
-      } finally {
-        button.disabled=false;
-      }
-    });
-  }
-  panel.querySelector('#bazaar-import')?.addEventListener('click',async ()=>{
-    if (await saveChanges()) importBazaarDialog();
+  document.querySelector('#bazaar-backup-tab')?.addEventListener('click',async event=>{
+    event.preventDefault();
+    if (await saveChanges()) location.hash='shop-backup';
   });
   panel.addEventListener('input',event=>{
     if (event.target.matches('[data-bazaar-date]')) updateBazaarTotals(panel);
@@ -771,6 +746,129 @@ function bindBazaarRegister() {
   }));
 }
 
+function shopBackupLink() {
+  return ' <a class="button" id="bazaar-backup-tab" href="#shop-backup" title="बैकअप और रिस्टोर" aria-label="बैकअप और रिस्टोर">⚙</a>';
+}
+function shopBackupPanel() {
+  const from=(bazaarRange??defaultBazaarRange()).from;
+  const to=(bazaarRange??defaultBazaarRange()).to;
+  return '<section class="panel shop-backup-panel"><div class="toolbar"><h2>बैकअप और रिस्टोर</h2>'+
+    '<nav><a class="button" href="#markets">बाज़ार रजिस्टर</a> <a class="button" href="#bazaar-summary">वसूली सारांश</a></nav></div>'+
+    '<p id="shop-backup-status" role="status"></p><div class="shop-backup-grid">'+
+    '<section class="metric"><h3>PC बैकअप</h3><p>दुकान किराया और बाज़ार रजिस्टर का पूरा बैकअप।</p>'+
+    '<button type="button" id="shop-export">पूरा JSON डाउनलोड</button> <button type="button" id="shop-restore">PC से रिस्टोर</button></section>'+
+    '<section class="metric"><h3>Google Drive</h3><div id="shop-drive-controls"><p>कनेक्शन जाँच रहे हैं…</p></div></section>'+
+    '<section class="metric"><h3>बाज़ार शीट</h3><p>'+bazaarDateLabel(from)+' – '+bazaarDateLabel(to)+'</p>'+
+    '<button type="button" id="bazaar-csv">शीट का CSV</button> <button type="button" id="bazaar-template">CSV टेम्पलेट</button>'+
+    ' <button type="button" id="bazaar-export">बाज़ार JSON</button> <button type="button" id="bazaar-import">CSV / JSON इम्पोर्ट</button>'+
+    '<p id="bazaar-backup-status" role="status"></p></section></div></section>';
+}
+function shopBackupDialog(title,description,file,action,label) {
+  modal.classList.add('shop-backup-dialog');
+  modal.addEventListener('close',()=>modal.classList.remove('shop-backup-dialog'),{once:true});
+  modal.innerHTML='<h2>'+title+'</h2><form><p>'+escape(description)+'</p>'+
+    (file?'<label>बैकअप फ़ाइल<input type="file" name="file" accept=".json,application/json" required></label>':'')+
+    bazaarPasswordField()+'<p class="error" role="alert"></p><div class="toolbar"><button type="button">रद्द करें</button>'+
+    '<button type="submit" class="primary">'+label+'</button></div></form>';
+  modal.querySelector('button[type=button]').onclick=()=>modal.close();
+  modal.querySelector('form').onsubmit=event=>submit(event,action);
+  modal.showModal();
+}
+async function bindShopBackup() {
+  const panel=document.querySelector('.shop-backup-panel');
+  const status=panel.querySelector('#shop-backup-status');
+  const drive=panel.querySelector('#shop-drive-controls');
+  const report=(message)=>{status.textContent=message;};
+  const run=(selector,action)=>panel.querySelector(selector)?.addEventListener('click',async event=>{
+    const button=event.currentTarget;
+    button.disabled=true;
+    report('');
+    try {await action();}
+    catch (failure) {report(failure.message);}
+    finally {button.disabled=false;}
+  });
+  const restore=async (action,data)=>{
+    await api('shop-backup?action='+action,data);
+    modal.close();
+    bazaarRows=undefined;
+    bazaarSummary=undefined;
+    await load();
+    const message=document.querySelector('#shop-backup-status');
+    if (message) message.textContent='पूरा बैकअप रिस्टोर हो गया।';
+  };
+  run('#shop-export',async ()=>{
+    const backup=await api('shop-backup?action=export');
+    downloadBazaarFile(JSON.stringify(backup),'application/json','json','masscom-shop-backup');
+  });
+  run('#shop-restore',()=>shopBackupDialog('PC से पूरा बैकअप रिस्टोर',
+    'रिस्टोर करने पर इस ऐप के मौजूदा दुकान और बाज़ार रिकॉर्ड चुने हुए बैकअप से बदल जाएँगे। पहले मौजूदा बैकअप डाउनलोड कर लें।',
+    true,async ({file,password})=>{
+      let backup;
+      try {backup=JSON.parse(await file.text());} catch {throw new Error('सही JSON बैकअप फ़ाइल चुनें।');}
+      await restore('restore',{backup,password});
+    },'रिस्टोर करें'));
+  for (const id of ['bazaar-csv','bazaar-template','bazaar-export']) {
+    run('#'+id,async ()=>{
+      if (id==='bazaar-export') {
+        const backup=await api('bazaar-register?backup=1');
+        downloadBazaarFile(JSON.stringify(backup,null,2),'application/json','json');
+        return;
+      }
+      await loadBazaarRows();
+      if (!bazaarRows) throw new Error(bazaarError);
+      const sheet=document.createElement('div');
+      sheet.innerHTML=bazaarRegisterPanel();
+      updateBazaarTotals(sheet);
+      const template=id==='bazaar-template';
+      downloadBazaarFile(bazaarSheetCsv(sheet,template),'text/csv;charset=utf-8','csv',template?'bazaar-template':'bazaar-sheet');
+    });
+  }
+  run('#bazaar-import',async ()=>{
+    if (!bazaarRows) await loadBazaarRows();
+    if (!bazaarRows) throw new Error(bazaarError);
+    modal.classList.add('shop-backup-dialog');
+    modal.addEventListener('close',()=>modal.classList.remove('shop-backup-dialog'),{once:true});
+    importBazaarDialog();
+  });
+  const sources=new URLSearchParams(location.search);
+  if (sources.has('shopDrive')) {
+    report(sources.get('shopDrive')==='connected'?'Google Drive कनेक्ट हो गया।':'Google Drive कनेक्ट नहीं हुआ। फिर कोशिश करें।');
+    history.replaceState(null,'',location.pathname+location.hash);
+  }
+  try {
+    const {configured,connected}=await api('shop-backup?action=drive-status');
+    if (!panel.isConnected) return;
+    if (!configured) {
+      drive.innerHTML='<p>'+(location.hostname==='localhost'?'Google Drive बैकअप ऑनलाइन Shop ऐप से करें।':'Google Drive की Cloudflare सेटिंग बाकी है।')+'</p>';
+      return;
+    }
+    drive.innerHTML=connected?
+      '<button type="button" id="shop-drive-save">Drive पर बैकअप</button> <button type="button" id="shop-drive-list">Drive से रिस्टोर</button><div id="shop-drive-files"></div>':
+      '<button type="button" id="shop-drive-connect">Google Drive कनेक्ट करें</button>';
+    run('#shop-drive-connect',()=>shopBackupDialog('Google Drive कनेक्ट करें','Shop के बैकअप आपके Google Drive में सेव होंगे।',false,
+      async ({password})=>{const result=await api('shop-backup?action=connect',{password});location.assign(result.authorize);},'कनेक्ट करें'));
+    run('#shop-drive-save',async ()=>{
+      const result=await api('shop-backup?action=drive-save',{});
+      report('Drive पर बैकअप सेव हुआ। '+result.name);
+    });
+    run('#shop-drive-list',async ()=>{
+      const {files}=await api('shop-backup?action=drive-list');
+      const list=panel.querySelector('#shop-drive-files');
+      list.replaceChildren();
+      if (!files.length) {list.textContent='Drive पर कोई बैकअप नहीं मिला।';return;}
+      const select=document.createElement('select');
+      select.setAttribute('aria-label','Google Drive बैकअप');
+      for (const file of files) select.add(new Option(file.name,file.id));
+      const button=document.createElement('button');
+      button.type='button';button.textContent='चुना हुआ बैकअप रिस्टोर करें';
+      button.onclick=()=>shopBackupDialog('Drive से पूरा बैकअप रिस्टोर',
+        'मौजूदा दुकान और बाज़ार रिकॉर्ड '+select.selectedOptions[0].textContent+' से बदल जाएँगे।',
+        false,({password})=>restore('drive-restore',{id:select.value,password}),'रिस्टोर करें');
+      list.append(select,button);
+    });
+  } catch (failure) {if (panel.isConnected) drive.textContent=failure.message;}
+}
+
 function render(error = '') {
   clearInterval(clock);
   logout.hidden = !ledger;
@@ -803,15 +901,21 @@ function render(error = '') {
     return;
   }
   const route = location.hash.slice(1);
-  const activeNav = ['markets','bazaar-summary'].includes(route) ? marketNav : rentNav;
+  const activeNav = ['markets','bazaar-summary','shop-backup'].includes(route) ? marketNav : rentNav;
   for (const tab of [rentNav, marketNav]) {
     if (tab===activeNav) tab.setAttribute('aria-current','location');
     else tab.removeAttribute('aria-current');
   }
+  if (route==='shop-backup') {
+    root.innerHTML=dashboardHero('बाज़ार प्रबंधन')+shopBackupPanel();
+    bindShopBackup();
+    startDashboardClock();
+    return;
+  }
   if (route==='bazaar-summary') {
     root.innerHTML=dashboardHero('बाज़ार प्रबंधन')+
       '<section class="panel market-summary bazaar-report"><div class="toolbar"><h2>बाज़ार वसूली का सारांश</h2>'+
-      '<a class="button" href="#markets">बाज़ार वसूली रजिस्टर</a></div>'+
+      '<a class="button" href="#markets">बाज़ार वसूली रजिस्टर</a>'+shopBackupLink()+'</div>'+
       '<form id="bazaar-report-filter"><label>साल<input type="number" name="year" min="1000" max="9998" step="1" required value="'+ledger.today.slice(0,4)+'"></label>'+
       '<label>महीना<select name="month">'+
       ['जनवरी','फ़रवरी','मार्च','अप्रैल','मई','जून','जुलाई','अगस्त','सितंबर','अक्टूबर','नवंबर','दिसंबर'].map((label,index)=>{
@@ -1115,7 +1219,7 @@ function render(error = '') {
     const cards = [['किरायेदार प्रबंधन','किरायेदार जोड़ें, आवंटन करें, संदेश भेजें','♙','tenants'],
       ['मासिक किराया','किराया जमा करें और बकाया देखें','₹','rent'],['किराये की रसीदें','भुगतान देखें और रसीद प्रिंट करें','▤','receipts']];
     root.innerHTML = dashboardHero('दुकान किराया प्रबंधन')+
-      '<section class="panel">'+toolbar('किराये का सारांश','<a href="#rent" class="button action-pay">किराया जमा करें</a>')+'<div class="metrics">'+
+      '<section class="panel">'+toolbar('किराये का सारांश','<a href="#rent" class="button action-pay">किराया जमा करें</a>'+shopBackupLink())+'<div class="metrics">'+
       renderMetrics(metrics)+'</div></section>'+
       '<div class="rent-charts">'+charts+'</div>'+
       '<div class="grid dashboard-grid"><section class="card"><span class="icon" aria-hidden="true">▦</span><h2>मार्केट और दुकानें</h2>'+
@@ -1134,7 +1238,7 @@ function render(error = '') {
   }
   const pageHeader = isMarketPage
     ? dashboardHero('बाज़ार प्रबंधन')+
-      '<section class="panel market-summary">'+toolbar('बाज़ार का सारांश','<a class="button" href="#bazaar-summary">विस्तृत वसूली सारांश</a>')+
+      '<section class="panel market-summary">'+toolbar('बाज़ार का सारांश','<a class="button" href="#bazaar-summary">विस्तृत वसूली सारांश</a>'+shopBackupLink())+
       '<div id="bazaar-quick-summary">'+bazaarSummaryContent(bazaarSummary,bazaarRange??defaultBazaarRange())+'</div></section>'
     : '<div class="toolbar"><a class="button" href="#dashboard">← डैशबोर्ड</a></div>';
   root.innerHTML = pageHeader+(isMarketPage ? body : '<section class="panel">'+body+'</section>');

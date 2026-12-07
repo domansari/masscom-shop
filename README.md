@@ -21,3 +21,15 @@ To send reset emails, onboard `masscom.co.in` under Cloudflare Email Service > E
 ## WhatsApp rent reminders
 
 The tenant-management page sends the approved `rent_reminder_hi` Utility template to one selected defaulter at a time. In the Pages project's Production Variables and Secrets, add `WHATSAPP_ACCESS_TOKEN` as an encrypted Secret and `WHATSAPP_PHONE_NUMBER_ID` as a variable. Optional variables are `WHATSAPP_TEMPLATE_NAME` (defaults to `rent_reminder_hi`), `WHATSAPP_TEMPLATE_LANGUAGE` (defaults to `hi`) and `WHATSAPP_GRAPH_API_VERSION` (defaults to `v27.0`). Use a permanent or long-lived access token with WhatsApp message-sending permission and the Phone Number ID belonging to the connected WhatsApp Business phone. Redeploy after saving these settings. The app calculates the current outstanding amount and its covered rental months from D1 before sending; an admin confirmation appears before each message.
+
+## Backup and restore
+
+Open the gear beside the bazaar summary. PC backups contain both the rent ledger and the bazaar register. Sessions, admin credentials and Google OAuth tokens stay on the current installation. A full restore replaces the current business records, requires the current admin password and runs in one database transaction. Download a PC backup before restoring over an existing ledger.
+
+To enable Google Drive, enable Drive API in Google Cloud and create a Web OAuth client with redirect URI `https://shop.masscom.co.in/api/shop-drive-callback`. On Cloudflare Pages Production add `SHOP_DRIVE_CLIENT_ID`, `SHOP_DRIVE_CLIENT_SECRET` and `SHOP_DRIVE_TOKEN_KEY`. Store the client secret and a durable random encryption key of at least 32 characters as secrets. Redeploy, then open the backup tab and connect Google Drive. Shop keeps its backups in the Google Drive application data folder.
+
+## Windows offline
+
+Install Masscom Shop on Windows x64 and launch it from the Start menu. On first launch, choose a local admin password. The app opens at `http://localhost:35071` and stores the ledger in `%LOCALAPPDATA%\MasscomShop\data\shop.sqlite`. Download a full PC backup from the cloud app and restore it in the Windows app to start with existing business records.
+
+The local and online ledgers are independent. A PC backup can transfer a snapshot between them. A full restore replaces the destination ledger, so avoid editing both copies before a transfer. Google Drive and outbound WhatsApp or email operations are available on the online app. The desktop installer is produced by the Windows workflow.
