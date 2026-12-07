@@ -322,23 +322,25 @@ function bazaarSummaryMetrics(summary,range,month) {
     (detail?'<small>'+detail+'</small>':'')+
     '<strong>'+(summary?money(summary[key]):'—')+'</strong></div>').join('');
 }
-function bazaarMonthChart(summary,range) {
-  if (!summary?.daily) return '';
+function bazaarMonthPeriods(summary,range) {
   const byDate=new Map(summary.daily.map(({date,amount})=>[date,amount]));
   const dates=bazaarDates(range);
-  const periods=[
+  return [
     [dates.slice(0,10),'#49dcb1','mint'],
     [dates.slice(10,20),'#79b8ff','blue'],
     [dates.slice(20),'#f9c76b','amber']
   ].map(([days,color,tone])=>({
-    days,color,tone,label:days[0].slice(8)+'–'+days.at(-1).slice(8),
+    days:days.map(date=>({date,amount:byDate.get(date)??0})),color,tone,
+    label:days[0].slice(8)+'–'+days.at(-1).slice(8),
     amount:days.reduce((sum,date)=>sum+(byDate.get(date)??0),0)
   }));
-  const absoluteTotal=periods.reduce((sum,period)=>sum+Math.abs(period.amount),0);
-  const hasNegative=periods.some(period=>period.amount<0);
-  const shares=periods.map(period=>absoluteTotal?Math.abs(period.amount)/absoluteTotal*100:0);
+}
+function bazaarDonutOverview(parts,total,totalLabel) {
+  const absoluteTotal=parts.reduce((sum,part)=>sum+Math.abs(part.amount),0);
+  const hasNegative=parts.some(part=>part.amount<0);
+  const shares=parts.map(part=>absoluteTotal?Math.abs(part.amount)/absoluteTotal*100:0);
   let offset=0;
-  const segments=periods.map(({color},i)=>{
+  const segments=parts.map(({color},i)=>{
     const share=shares[i];
     const gap=Math.min(1.35,share*.2);
     const length=share-gap;
@@ -347,25 +349,49 @@ function bazaarMonthChart(summary,range) {
     offset+=share;
     return segment;
   }).join('');
-  const legend=periods.map(({label,amount,tone},i)=>
-    '<li class="bazaar-color-'+tone+'"><span class="bazaar-period-key" aria-hidden="true"></span>'+
-    '<span>'+label+' तारीख़</span><strong>'+money(amount)+'</strong>'+
+  const legend=parts.map(({label,amount,color},i)=>
+    '<li><svg class="bazaar-period-key" viewBox="0 0 10 10" aria-hidden="true">'+
+    '<circle cx="5" cy="5" r="5" fill="'+color+'"></circle></svg>'+
+    '<span>'+label+'</span><strong>'+money(amount)+'</strong>'+
     '<small>'+shares[i].toFixed(1)+'%</small></li>').join('');
+  return '<div class="bazaar-donut-overview"><div class="bazaar-donut-graphic">'+
+    '<svg class="bazaar-donut-ring" viewBox="0 0 200 200" aria-hidden="true" fill="none" stroke-width="22">'+
+    '<circle cx="100" cy="100" r="78" stroke="#303f54"></circle>'+segments+'</svg>'+
+    '<div class="bazaar-donut-total"><span>'+totalLabel+'</span><strong>'+money(total)+'</strong></div></div>'+
+    '<ul class="bazaar-donut-legend" role="list">'+legend+'</ul></div>'+
+    (hasNegative?'<p class="bazaar-donut-note">ऋणात्मक रकम होने पर प्रतिशत रकम के आकार पर आधारित हैं।</p>':'');
+}
+function bazaarMonthChart(summary,range) {
+  if (!summary?.daily) return '';
+  const periods=bazaarMonthPeriods(summary,range);
   const details=periods.map(({days,label,amount,tone})=>
     '<section class="bazaar-date-group bazaar-color-'+tone+'"><h3>'+label+' तारीख़ <strong>'+money(amount)+'</strong></h3>'+
-    '<ul role="list">'+days.map(date=>{
-      const value=byDate.get(date)??0;
-      return '<li'+(value===0?' class="bazaar-zero-day"':'')+'><time datetime="'+date+'">'+
-        bazaarDateLabel(date).slice(0,5)+'</time><strong>'+money(value)+'</strong></li>';
-    }).join('')+'</ul></section>').join('');
+    '<ul role="list">'+days.map(({date,amount:value})=>
+      '<li'+(value===0?' class="bazaar-zero-day"':'')+'><time datetime="'+date+'">'+
+        bazaarDateLabel(date).slice(0,5)+'</time><strong>'+money(value)+'</strong></li>').join('')+'</ul></section>').join('');
   return '<figure class="bazaar-month-donut"><figcaption>महीने की वसूली <small>खर्च घटाकर</small></figcaption>'+
-    '<div class="bazaar-donut-overview"><div class="bazaar-donut-graphic">'+
-    '<svg viewBox="0 0 200 200" aria-hidden="true" fill="none" stroke-width="22">'+
-    '<circle cx="100" cy="100" r="78" stroke="#303f54"></circle>'+segments+'</svg>'+
-    '<div class="bazaar-donut-total"><span>महीने का कुल</span><strong>'+money(summary.month)+'</strong></div></div>'+
-    '<ul class="bazaar-donut-legend" role="list">'+legend+'</ul></div>'+
-    (hasNegative?'<p class="bazaar-donut-note">ऋणात्मक अवधि होने पर प्रतिशत रकम के आकार पर आधारित हैं।</p>':'')+
-    '<div class="bazaar-date-breakdown">'+details+'</div></figure>';
+    bazaarDonutOverview(periods.map(period=>({...period,label:period.label+' तारीख़'})),summary.month,'महीने का कुल')+
+    '<div class="bazaar-date-breakdown">'+details+'</div></figure>'+
+    '<figure class="bazaar-month-donut bazaar-fortnight-donut"><figcaption>पखवाड़े की वसूली <small>खर्च घटाकर</small></figcaption>'+
+    '<label>पखवाड़ा<select id="bazaar-donut-period">'+periods.map((period,index)=>
+      '<option value="'+index+'">'+period.label+' तारीख़</option>').join('')+'</select></label>'+
+    '<div id="bazaar-period-donut-output"></div></figure>';
+}
+function bindBazaarPeriodDonut(output,summary,range) {
+  const periods=bazaarMonthPeriods(summary,range);
+  const select=output.querySelector('#bazaar-donut-period');
+  const chart=output.querySelector('#bazaar-period-donut-output');
+  const colors=['#49dcb1','#79b8ff','#f9c76b','#ce98ff','#fb8ab4','#65dfe6','#a4db70','#ff9b77','#9ba9ff','#f8e281','#c8a08a'];
+  const renderPeriod=()=>{
+    const period=periods[Number(select.value)];
+    const parts=period.days.map(({date,amount},i)=>({label:bazaarDateLabel(date).slice(0,5),amount,color:colors[i]}));
+    chart.innerHTML=bazaarDonutOverview(parts,period.amount,'पखवाड़े का कुल');
+  };
+  if (range.from.slice(0,7)===ledger.today.slice(0,7)) {
+    select.value=String(Math.min(2,Math.floor((Number(ledger.today.slice(8))-1)/10)));
+  }
+  select.onchange=renderPeriod;
+  renderPeriod();
 }
 function bazaarSummaryContent(summary,range,month) {
   return '<div class="metrics">'+bazaarSummaryMetrics(summary,range,month)+'</div>'+
@@ -397,6 +423,7 @@ function bindBazaarReport() {
       const summary=await api('bazaar-register?'+new URLSearchParams({...range,day:range.from,summary:'1',chart:'month'}));
       if (current!==request || !output.isConnected) return;
       output.innerHTML=bazaarSummaryContent(summary,range,selectedMonth);
+      bindBazaarPeriodDonut(output,summary,range);
       status.textContent='';
     } catch (failure) {
       if (current===request && output.isConnected) status.textContent=failure.message;

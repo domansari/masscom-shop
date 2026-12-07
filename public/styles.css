@@ -367,3 +367,11 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fb
 .bazaar-register thead th:has(time){font-size:.82rem;text-align:center}
 .bazaar-register [data-bazaar-date]{text-align:center;font-size:.88rem}
 .bazaar-register td[data-bazaar-total]:not(:nth-last-child(2)){text-align:center;font-size:.83rem}
+
+.bazaar-fortnight-donut > label{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:.85rem}
+.bazaar-fortnight-donut > label select{padding:4px 7px}
+.bazaar-fortnight-donut .bazaar-donut-overview{grid-template-columns:minmax(176px,246px) minmax(0,560px)}
+.bazaar-fortnight-donut .bazaar-donut-legend{grid-template-columns:repeat(2,minmax(0,1fr))}
+.bazaar-fortnight-donut .bazaar-donut-legend li{font-size:.78rem;padding:5px;gap:5px}
+@media(max-width:780px){.bazaar-fortnight-donut .bazaar-donut-legend{grid-template-columns:1fr}}
+@media(max-width:520px){.bazaar-fortnight-donut .bazaar-donut-overview{grid-template-columns:1fr}}
