@@ -701,6 +701,9 @@ function bindBazaarRegister() {
     event.preventDefault();
     if (await saveChanges()) location.hash='shop-backup';
   });
+  if (shopIsOffline) document.querySelector('#shop-sync').onclick=async ()=>{
+    if (await saveChanges()) openShopSync();
+  };
   panel.addEventListener('input',event=>{
     if (event.target.matches('[data-bazaar-date]')) updateBazaarTotals(panel);
   });
@@ -766,10 +769,9 @@ function shopBackupPanel() {
     ' <button type="button" id="bazaar-export">बाज़ार JSON</button> <button type="button" id="bazaar-import">CSV / JSON इम्पोर्ट</button>'+
     '<p id="bazaar-backup-status" role="status"></p></section>'+
     '<section class="metric"><h3>Windows ऑफलाइन</h3>'+
-    (offline?'<p>यह रजिस्टर इस PC पर सेव हो रहा है। इंटरनेट मिलने पर ऑनलाइन रिकॉर्ड से सिंक करें।</p>'+
-      '<button type="button" id="shop-sync">सिंक्रोनाइज़ करें</button>':
+    (offline?'<p>यह रजिस्टर इस PC पर सेव हो रहा है। सिंक के लिए ऊपर वाला बटन दबाएँ।</p>':
       '<p>पहली बार Windows Setup इंस्टॉल करें। पुराने रिकॉर्ड लाने के लिए पूरा PC बैकअप ऑफलाइन ऐप में रिस्टोर करें।</p>'+
-      '<a class="button" href="https://github.com/domansari/masscom-shop/actions/workflows/shop-windows.yml">Windows Setup</a> '+
+      '<a class="button" href="https://github.com/domansari/masscom-shop/releases/latest/download/Masscom-Shop-Offline-Setup.zip">Windows Setup डाउनलोड</a> '+
       '<p>सिंक Windows ऐप के बैकअप टैब से शुरू करें।</p>')+
     '</section></div></section>';
 }
@@ -784,29 +786,8 @@ function shopBackupDialog(title,description,file,action,label) {
   modal.querySelector('form').onsubmit=event=>submit(event,action);
   modal.showModal();
 }
-async function bindShopBackup() {
-  const panel=document.querySelector('.shop-backup-panel');
-  const status=panel.querySelector('#shop-backup-status');
-  const drive=panel.querySelector('#shop-drive-controls');
-  const report=(message)=>{status.textContent=message;};
-  const run=(selector,action)=>panel.querySelector(selector)?.addEventListener('click',async event=>{
-    const button=event.currentTarget;
-    button.disabled=true;
-    report('');
-    try {await action();}
-    catch (failure) {report(failure.message);}
-    finally {button.disabled=false;}
-  });
-  const restore=async (action,data)=>{
-    await api('shop-backup?action='+action,data);
-    modal.close();
-    bazaarRows=undefined;
-    bazaarSummary=undefined;
-    await load();
-    const message=document.querySelector('#shop-backup-status');
-    if (message) message.textContent='पूरा बैकअप रिस्टोर हो गया।';
-  };
-  run('#shop-sync',()=>{
+let shopSyncNotice='';
+function openShopSync() {
     modal.innerHTML='<h2>ऑनलाइन और PC सिंक्रोनाइज़ करें</h2><form>'+
       '<p>दोनों ऐप के एडमिन पासवर्ड भरें। पहली बार ऑनलाइन रिकॉर्ड PC पर लाने से पहले PC का बैकअप डाउनलोड कर लें।</p>'+
       '<label>PC एडमिन पासवर्ड<input name="password" type="password" minlength="8" maxlength="20" required></label>'+
@@ -824,17 +805,47 @@ async function bindShopBackup() {
       modal.close();
       bazaarRows=undefined;
       bazaarSummary=undefined;
-      await load();
-      const status=document.querySelector('#shop-backup-status');
-      if (status) status.textContent=syncMode==='bazaar'?
+      shopSyncNotice=syncMode==='bazaar'?
         'बाज़ार की '+result.inserted+' एंट्रियाँ जोड़ी गईं। '+result.skipped+' पहले से मौजूद थीं।':{
         pulled:'ऑनलाइन रिकॉर्ड इस PC पर आ गए।',
         pushed:'PC के बदलाव ऑनलाइन सेव हो गए।',
         'up-to-date':'ऑनलाइन और PC रिकॉर्ड पहले से एक जैसे हैं।'
       }[result.result];
+      location.hash='shop-backup';
+      await load();
     });
     modal.showModal();
+}
+
+async function bindShopBackup() {
+  const panel=document.querySelector('.shop-backup-panel');
+  const status=panel.querySelector('#shop-backup-status');
+  const drive=panel.querySelector('#shop-drive-controls');
+  const report=(message)=>{status.textContent=message;};
+  if (shopSyncNotice) report(shopSyncNotice);
+  const query=new URLSearchParams(location.search);
+  if (shopIsOffline && query.has('sync')) {
+    query.delete('sync');
+    history.replaceState(null,'',location.pathname+(query.size?'?'+query:'')+location.hash);
+    openShopSync();
+  }
+  const run=(selector,action)=>panel.querySelector(selector)?.addEventListener('click',async event=>{
+    const button=event.currentTarget;
+    button.disabled=true;
+    report('');
+    try {await action();}
+    catch (failure) {report(failure.message);}
+    finally {button.disabled=false;}
   });
+  const restore=async (action,data)=>{
+    await api('shop-backup?action='+action,data);
+    modal.close();
+    bazaarRows=undefined;
+    bazaarSummary=undefined;
+    await load();
+    const message=document.querySelector('#shop-backup-status');
+    if (message) message.textContent='पूरा बैकअप रिस्टोर हो गया।';
+  };
   run('#shop-export',async ()=>{
     const backup=await api('shop-backup?action=export');
     downloadBazaarFile(JSON.stringify(backup),'application/json','json','masscom-shop-backup');
@@ -917,6 +928,12 @@ function render(error = '') {
   modeLink.title=shopIsOffline?'ऑनलाइन Shop खोलें':'ऑफलाइन Shop खोलें';
   modeLink.setAttribute('aria-label',modeLink.textContent+' मोड · '+modeLink.title);
   modeLink.hidden=!ledger && !shopIsOffline;
+  const syncButton=document.querySelector('#shop-sync');
+  syncButton.hidden=!ledger;
+  syncButton.onclick=()=>{
+    if (shopIsOffline) openShopSync();
+    else location.assign(shopOfflineUrl+'?sync=1#shop-backup');
+  };
   logout.hidden = !ledger;
   loginBrand.hidden = Boolean(ledger);
   managementNav.hidden = !ledger;
