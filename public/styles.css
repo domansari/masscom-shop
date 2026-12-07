@@ -315,22 +315,51 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fb
 #bazaar-report-filter label{margin:0}
 #bazaar-report-status:empty{display:none}
 .market-summary .toolbar .button{font-size:.78rem;padding:4px 9px}
-.bazaar-period-chart{margin:6px 0 0}
-.bazaar-period-chart figcaption{font-size:.8rem;font-weight:700}
-.bazaar-period-chart figcaption small{font-weight:400;margin-inline-start:4px;color:#cbd5e1}
-.bazaar-period-chart ul{
-  list-style:none;display:flex;margin:3px 0 0;padding:0;overflow-x:auto;
-  border:1px solid #ffffff26;border-radius:5px;background:#0b1426
+.bazaar-month-donut{
+  margin:12px 0 0;padding:clamp(10px,2vw,20px);
+  border:1px solid #34445e;border-radius:12px;background:#111d30
 }
-.bazaar-period-chart li{flex:1 0 62px;text-align:center;padding:2px 3px;color:#e2e8f0;font-size:.68rem}
-.bazaar-period-chart time{font:inherit}
-.bazaar-bar-plot{display:block;width:100%;height:54px}
-
-.bazaar-chart-period{margin-top:9px}
-.bazaar-chart-period h3{margin:0;font-size:.8rem;color:#dbeafe}
-.bazaar-month-chart li{flex-basis:60px;padding:3px 4px;font-size:.75rem}
-.bazaar-month-chart li strong{display:block;white-space:nowrap;font-size:.7rem}
-.bazaar-month-chart .bazaar-bar-plot{height:66px}
+.bazaar-month-donut figcaption{font-size:1.05rem;font-weight:700}
+.bazaar-month-donut figcaption small{margin-inline-start:5px;color:#aabbd0;font-size:.74rem;font-weight:400}
+.bazaar-donut-overview{
+  display:grid;grid-template-columns:minmax(176px,246px) minmax(0,420px);
+  align-items:center;justify-content:center;gap:clamp(10px,4vw,46px);margin:10px 0
+}
+.bazaar-donut-graphic{position:relative;width:100%;max-width:246px;margin-inline:auto}
+.bazaar-donut-graphic svg{display:block;width:100%;height:auto;transform:rotate(-90deg)}
+.bazaar-donut-total{
+  position:absolute;inset:24%;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;text-align:center;font-variant-numeric:tabular-nums
+}
+.bazaar-donut-total span{font-size:.75rem;color:#acbdd2}
+.bazaar-donut-total strong{font-size:clamp(.95rem,2.1vw,1.3rem);white-space:nowrap}
+.bazaar-color-mint{--period-color:#49dcb1}
+.bazaar-color-blue{--period-color:#79b8ff}
+.bazaar-color-amber{--period-color:#f9c76b}
+.bazaar-donut-legend,.bazaar-date-group ul{list-style:none;padding:0;margin:0}
+.bazaar-donut-legend{display:grid;gap:7px}
+.bazaar-donut-legend li{
+  display:grid;grid-template-columns:10px minmax(0,1fr) auto 4.3ch;
+  align-items:center;gap:8px;padding:8px;border:1px solid #34445e;border-radius:6px;background:#17263c
+}
+.bazaar-period-key{width:9px;height:9px;border-radius:50%;background:var(--period-color)}
+.bazaar-donut-legend li small{text-align:right;color:#bbcade}
+.bazaar-donut-note{margin:0 0 8px;font-size:.75rem}
+.bazaar-date-breakdown{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.bazaar-date-group{
+  border:1px solid #34445e;border-top:3px solid var(--period-color);
+  border-radius:6px;padding:7px;background:#101a2b
+}
+.bazaar-date-group h3{display:flex;justify-content:space-between;gap:5px;margin:0 0 5px;font-size:.8rem;color:var(--period-color)}
+.bazaar-date-group ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 7px}
+.bazaar-date-group li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 4px;border-bottom:1px solid #28384e;padding:3px;font-size:.73rem}
+.bazaar-date-group time{font:inherit;color:#b8c9df}
+.bazaar-date-group .bazaar-zero-day strong{color:#9aaec7;font-weight:400}
+@media(max-width:680px){.bazaar-date-breakdown{grid-template-columns:1fr}}
+@media(max-width:520px){
+  .bazaar-donut-overview{grid-template-columns:1fr}
+  .bazaar-donut-graphic{max-width:200px}
+}
 #bazaar-quick-summary .metric{padding:6px 8px;font-size:.87rem}
 #bazaar-quick-summary .metric strong{font-size:1.08rem}
 .bazaar-register .bazaar-col-name{width:clamp(82px,var(--bazaar-name-width,96px),175px)}
