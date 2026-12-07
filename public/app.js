@@ -1703,32 +1703,34 @@ function rentReceiptMarkup(receipt) {
   const periods=[...new Set(receipt.items.map(paymentPeriod))].join(', ');
   const shops=[...new Set(receipt.items.map(item=>shopLabel(shop(lease(item.lease_id).shop_id))))].join(', ');
   const displayId=receipt.receipt_number||receipt.id;
-  const amount=Number(receipt.amount/100).toLocaleString('hi-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const date=String(receipt.paid_on).slice(0,10).split('-').reverse().join('/');
+  const amount=Number(receipt.amount/100).toLocaleString('en-IN',{minimumFractionDigits:receipt.amount%100?2:0,maximumFractionDigits:2})+'/-';
+  const amountValue='<strong class="receipt-value-amount" style="--amount-length:'+amount.length+'"><span>'+amount+'</span></strong>';
   if (ledger.receipt_artwork) {
     const needsDetail=shops.length>50 || periods.length>74;
     return '<article class="rent-receipt-paper rent-receipt-signed">'+
       '<div class="rent-receipt-overlay"><img src="/api/rent-receipt-artwork" width="1343" height="785" alt="किराया रसीद का मूल फॉर्म">'+
       '<strong class="receipt-value-number">'+escape(displayId)+'</strong>'+
-      '<strong class="receipt-value-date">'+showDate(receipt.paid_on)+'</strong>'+
+      '<strong class="receipt-value-date">'+escape(date)+'</strong>'+
       '<strong class="receipt-value-tenant">'+escape(renter?.name||rental.tenant)+'</strong>'+
       '<strong class="receipt-value-month">'+escape(periods.length>74?'विवरण नीचे':periods)+'</strong>'+
       '<strong class="receipt-value-shop">'+escape(shops.length>50?'दुकानें नीचे देखें':shops)+'</strong>'+
-      '<strong class="receipt-value-amount">'+amount+'</strong></div>'+
+      amountValue+'</div>'+
       (needsDetail?'<div class="rent-receipt-continuation">'+
         (shops.length>50?'<p><b>दुकान संख्या</b> '+escape(shops)+'</p>':'')+
         (periods.length>74?'<p><b>माह</b> '+escape(periods)+'</p>':'')+'</div>':'')+'</article>';
   }
   return '<article class="rent-receipt-paper"><div class="rent-receipt-heading">'+
     '<img src="/dashboard-logo.png" alt="लोगो" width="145" height="104"><h2>Receipt</h2></div>'+
-    '<div class="rent-receipt-reference"><p>नं <strong>'+escape(displayId)+'</strong></p>'+
-    '<p>दिनांक <strong>'+showDate(receipt.paid_on)+'</strong></p></div>'+
+    '<div class="rent-receipt-reference"><p>नं <strong class="receipt-value-number">'+escape(displayId)+'</strong></p>'+
+    '<p>दिनांक <strong>'+escape(date)+'</strong></p></div>'+
     '<div class="rent-receipt-formline"><b>श्री</b><strong>'+escape(renter?.name||rental.tenant)+'</strong><b>से</b></div>'+
     '<div class="rent-receipt-formline rent-receipt-period"><b>माह</b><strong>'+escape(periods)+'</strong>'+
     '<b>दुकान संख्या</b><strong>'+escape(shops)+'</strong></div>'+
     '<p class="rent-receipt-statement">का किराया प्राप्त किया ।</p>'+
     '<p class="rent-receipt-method">'+escape(methods[receipt.method]||receipt.method)+
     (receipt.transaction_id?' · UPI संदर्भ '+escape(receipt.transaction_id):'')+'</p>'+
-    '<footer><div class="rent-receipt-amount"><span>₹</span><strong>'+amount+'</strong></div>'+
+    '<footer><div class="rent-receipt-amount"><span>₹</span>'+amountValue+'</div>'+
     '<div class="rent-receipt-signature"><span aria-hidden="true"></span><b>हस्ताक्षर प्राप्तकर्ता</b></div>'+
     '<div class="rent-receipt-signature"><small>हस्ताक्षर</small><span aria-hidden="true"></span><b>अब्दुल मालिक अंसारी</b></div></footer></article>';
 }
