@@ -434,3 +434,21 @@ dialog:has(.rent-receipt-preview){width:min(780px,calc(100% - 24px));max-height:
   .rent-receipt-heading img{width:38mm;max-width:none}
   .rent-receipt-formline{margin-top:8mm}
 }
+
+.rent-receipt-signed{display:block;padding:0;min-height:0}
+.rent-receipt-overlay{position:relative;container-type:inline-size;color:#111}
+.rent-receipt-overlay img{display:block;width:100%;height:auto}
+.rent-receipt-overlay strong{
+  position:absolute;line-height:1.1;font-size:3cqw;overflow-wrap:anywhere
+}
+.receipt-value-number{left:5.4%;top:22%;width:30%}
+.receipt-value-date{left:75.7%;top:22.2%;width:22%}
+.receipt-value-tenant{left:6%;top:36%;width:89%}
+.receipt-value-month{left:7.3%;top:55.1%;width:43%;font-size:2.65cqw!important}
+.receipt-value-shop{left:68%;top:55.1%;width:30%;font-size:2.65cqw!important}
+.receipt-value-amount{left:9%;top:89.2%;width:23.5%;text-align:center;font-size:4.4cqw!important}
+.rent-receipt-continuation{padding:5px 9px;font-size:.78rem}
+@media print{
+  .rent-receipt-paper.rent-receipt-signed{padding:0;min-height:0;border:0}
+  .rent-receipt-continuation{padding:1mm 0 0}
+}

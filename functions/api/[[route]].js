@@ -1,4 +1,4 @@
-import {ensureBackupTables,shopBackupRoute,shopDriveCallback} from '../../lib/shop-backup.js';
+import {ensureBackupTables,ensureReceiptArtwork,shopBackupRoute,shopDriveCallback} from '../../lib/shop-backup.js';
 const sessionCookie = 'shop_session';
 const day = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata'}).format(new Date());
 const monthValid = value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
@@ -517,6 +517,24 @@ export async function onRequest({request,env}) {
     if (!id || !await db.prepare('SELECT id FROM sessions WHERE id=? AND expires>?').bind(id,Date.now()).first()) {
       return send({error:'कृपया लॉगिन करें।'},401);
     }
+    if (route==='rent-receipt-artwork') {
+      await ensureReceiptArtwork(db);
+      if (method==='GET') {
+        const row=await db.prepare('SELECT image FROM rent_receipt_artwork WHERE id=1').first();
+        if (!row) return send({error:'रसीद का नमूना सेट नहीं है।'},404);
+        return new Response(Uint8Array.from(atob(row.image),character=>character.charCodeAt(0)),{headers:{
+          'Content-Type':'image/webp','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'
+        }});
+      }
+      const image=data.image;
+      if (typeof image!=='string' || image.length>180000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image) || image.length%4!==0) {
+        return send({error:'135 KB तक की WebP रसीद फ़ाइल चुनें।'},400);
+      }
+      const header=atob(image.slice(0,16));
+      if (header.slice(0,4)!=='RIFF' || header.slice(8,12)!=='WEBP') return send({error:'यह मान्य WebP रसीद नहीं है।'},400);
+      await db.prepare('INSERT INTO rent_receipt_artwork VALUES(1,?) ON CONFLICT(id) DO UPDATE SET image=excluded.image').bind(image).run();
+      return send({saved:true});
+    }
     if (route==='bazaar-register') return await bazaarRegister(db,method,data,url.searchParams,request);
     if (route==='shop-backup') {
       await ensureBackupTables(db);
@@ -545,15 +563,17 @@ export async function onRequest({request,env}) {
       )`).run();
     }
     if (method === 'GET' && route === 'ledger') {
-      const [shops, leases, payments, markets, tenants, depositReturns] = await db.batch([
+      await ensureReceiptArtwork(db);
+      const [shops, leases, payments, markets, tenants, depositReturns, receiptArtwork] = await db.batch([
         db.prepare('SELECT shops.*, archived_shop_codes.code AS original_code, (archived_shops.shop_id IS NOT NULL OR archived_markets.market_id IS NOT NULL) AS is_archived FROM shops LEFT JOIN archived_shops ON archived_shops.shop_id=shops.id LEFT JOIN archived_markets ON archived_markets.market_id=shops.market_id LEFT JOIN archived_shop_codes ON archived_shop_codes.shop_id=shops.id ORDER BY COALESCE(archived_shop_codes.code,shops.code) COLLATE NOCASE'),
         db.prepare('SELECT * FROM leases ORDER BY start_month DESC'),
         db.prepare('SELECT * FROM payments ORDER BY paid_on DESC, rowid DESC'),
         db.prepare('SELECT markets.*, archived_markets.market_id IS NOT NULL AS is_archived FROM markets LEFT JOIN archived_markets ON archived_markets.market_id=markets.id ORDER BY markets.rowid'),
         db.prepare('SELECT id,name,father_name,phone,address,business,tenant_id_number,photo IS NOT NULL AS has_photo,is_active, archived_tenants.tenant_id IS NOT NULL AS is_archived FROM tenants LEFT JOIN archived_tenants ON archived_tenants.tenant_id=tenants.id ORDER BY name COLLATE NOCASE'),
-        db.prepare('SELECT lease_id,returned_on,description,attachment_name,created_at FROM deposit_returns')
+        db.prepare('SELECT lease_id,returned_on,description,attachment_name,created_at FROM deposit_returns'),
+        db.prepare('SELECT id FROM rent_receipt_artwork WHERE id=1')
       ]);
-      return send({shops:shops.results.map(({original_code,...shop})=>({...shop,code:original_code ?? shop.code})), leases:leases.results, payments:payments.results, markets:markets.results, tenants:tenants.results, deposit_returns:depositReturns.results, today:day()});
+      return send({shops:shops.results.map(({original_code,...shop})=>({...shop,code:original_code ?? shop.code})), leases:leases.results, payments:payments.results, markets:markets.results, tenants:tenants.results, deposit_returns:depositReturns.results,receipt_artwork:Boolean(receiptArtwork.results.length), today:day()});
     }
     if (method === 'GET' && route === 'deposit-return-file') {
       const row = await db.prepare('SELECT attachment_data,attachment_name FROM deposit_returns WHERE lease_id=?').bind(url.searchParams.get('id')||'').first();

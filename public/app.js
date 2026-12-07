@@ -763,6 +763,8 @@ function shopBackupPanel() {
     '<p id="shop-backup-status" role="status"></p><div class="shop-backup-grid">'+
     '<section class="metric"><h3>PC बैकअप</h3><p>दुकान किराया और बाज़ार रजिस्टर का पूरा बैकअप।</p>'+
     '<button type="button" id="shop-export">पूरा JSON डाउनलोड</button> <button type="button" id="shop-restore">PC से रिस्टोर</button></section>'+
+    '<section class="metric"><h3>किराया रसीद का नमूना</h3><p>लोगो और हस्ताक्षर वाली WebP फ़ाइल।</p>'+
+    '<button type="button" id="rent-artwork-upload">रसीद का नमूना अपलोड करें</button></section>'+
     '<section class="metric"><h3>Google Drive</h3><div id="shop-drive-controls"><p>कनेक्शन जाँच रहे हैं…</p></div></section>'+
     '<section class="metric"><h3>बाज़ार शीट</h3><p>'+bazaarDateLabel(from)+' – '+bazaarDateLabel(to)+'</p>'+
     '<button type="button" id="bazaar-csv">शीट का CSV</button> <button type="button" id="bazaar-template">CSV टेम्पलेट</button>'+
@@ -846,6 +848,19 @@ async function bindShopBackup() {
     const message=document.querySelector('#shop-backup-status');
     if (message) message.textContent='पूरा बैकअप रिस्टोर हो गया।';
   };
+  run('#rent-artwork-upload',()=>{
+    dialog('रसीद का नमूना','<label>WebP फ़ाइल<input type="file" name="file" accept="image/webp,.webp" required></label>',
+      'rent-receipt-artwork',async ({file})=>{
+        if (!file.size || file.size>135000) throw new Error('135 KB तक की WebP रसीद फ़ाइल चुनें।');
+        const bytes=new Uint8Array(await file.arrayBuffer());
+        let raw='';
+        for (let i=0;i<bytes.length;i+=8192) raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
+        return {image:btoa(raw)};
+      },'नमूना सेव करें',()=>{
+        const message=document.querySelector('#shop-backup-status');
+        if (message) message.textContent='रसीद का नमूना सेव हो गया।';
+      });
+  });
   run('#shop-export',async ()=>{
     const backup=await api('shop-backup?action=export');
     downloadBazaarFile(JSON.stringify(backup),'application/json','json','masscom-shop-backup');
@@ -1689,6 +1704,20 @@ function rentReceiptMarkup(receipt) {
   const shops=[...new Set(receipt.items.map(item=>shopLabel(shop(lease(item.lease_id).shop_id))))].join(', ');
   const displayId=receipt.receipt_number||receipt.id;
   const amount=Number(receipt.amount/100).toLocaleString('hi-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+  if (ledger.receipt_artwork) {
+    const needsDetail=shops.length>50 || periods.length>74;
+    return '<article class="rent-receipt-paper rent-receipt-signed">'+
+      '<div class="rent-receipt-overlay"><img src="/api/rent-receipt-artwork" width="1343" height="785" alt="किराया रसीद का मूल फॉर्म">'+
+      '<strong class="receipt-value-number">'+escape(displayId)+'</strong>'+
+      '<strong class="receipt-value-date">'+showDate(receipt.paid_on)+'</strong>'+
+      '<strong class="receipt-value-tenant">'+escape(renter?.name||rental.tenant)+'</strong>'+
+      '<strong class="receipt-value-month">'+escape(periods.length>74?'विवरण नीचे':periods)+'</strong>'+
+      '<strong class="receipt-value-shop">'+escape(shops.length>50?'दुकानें नीचे देखें':shops)+'</strong>'+
+      '<strong class="receipt-value-amount">'+amount+'</strong></div>'+
+      (needsDetail?'<div class="rent-receipt-continuation">'+
+        (shops.length>50?'<p><b>दुकान संख्या</b> '+escape(shops)+'</p>':'')+
+        (periods.length>74?'<p><b>माह</b> '+escape(periods)+'</p>':'')+'</div>':'')+'</article>';
+  }
   return '<article class="rent-receipt-paper"><div class="rent-receipt-heading">'+
     '<img src="/dashboard-logo.png" alt="लोगो" width="145" height="104"><h2>Receipt</h2></div>'+
     '<div class="rent-receipt-reference"><p>नं <strong>'+escape(displayId)+'</strong></p>'+
@@ -1730,9 +1759,18 @@ function openRentReceipt(id,confirmOnSave=false) {
       '<button type="button" class="primary" data-receipt-whatsapp>WhatsApp</button></div><button type="button" data-receipt-close>बंद करें</button></div>'+
       '<p role="status">'+escape(status)+'</p></div>';
     modal.querySelector('[data-receipt-close]').onclick=()=>modal.close();
-    modal.querySelector('[data-receipt-print]').onclick=()=>{
-      document.querySelector('#print').innerHTML=markup;
-      window.print();
+    modal.querySelector('[data-receipt-print]').onclick=async event=>{
+      const button=event.currentTarget;
+      const out=document.querySelector('#print');
+      button.disabled=true;
+      try {
+        out.innerHTML=markup;
+        const artwork=out.querySelector('.rent-receipt-overlay img');
+        if (artwork) await artwork.decode();
+        window.print();
+      } catch {
+        modal.querySelector('[role=status]').textContent='रसीद का नमूना नहीं खुला। फिर कोशिश करें।';
+      } finally {button.disabled=false;}
     };
     modal.querySelector('[data-receipt-whatsapp]').onclick=confirm;
     if (!modal.open) modal.showModal();
