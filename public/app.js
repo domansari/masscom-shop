@@ -750,7 +750,7 @@ function shopBackupLink() {
   return ' <a class="button" id="bazaar-backup-tab" href="#shop-backup" title="बैकअप और रिस्टोर" aria-label="बैकअप और रिस्टोर">⚙</a>';
 }
 const shopIsOffline=['localhost','127.0.0.1'].includes(location.hostname);
-const shopOfflineUrl='http://127.0.0.1:35071/';
+const shopOfflineUrl='http://localhost:35071/';
 function shopBackupPanel() {
   const offline=shopIsOffline;
   const from=(bazaarRange??defaultBazaarRange()).from;
