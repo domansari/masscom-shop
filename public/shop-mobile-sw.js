@@ -1,4 +1,4 @@
-const assets='shop-mobile-shell-v1';
+const assets='shop-mobile-shell-v2';
 const shell=new URL('/',self.location.origin).href;
 const staticPaths=new Set(['/app.js','/styles.css','/tenant-import.js','/dashboard-logo.png','/kirayedaar-import-template.xlsx']);
 self.addEventListener('install',event=>{

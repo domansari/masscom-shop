@@ -122,7 +122,12 @@ async function prepareMobileShop() {
   localStorage.setItem(mobileCache,'1');
   await api('ledger');
   const range=defaultBazaarRange();
-  await api('bazaar-register?'+new URLSearchParams(range));
+  const register='bazaar-register?'+new URLSearchParams(range);
+  await api(register);
+  const cache=await caches.open(mobileCache);
+  if(!await cache.match('/api/ledger') || !await cache.match('/api/'+register)) {
+    throw new Error('ऑफलाइन कॉपी सेव नहीं हुई। फ़ोन की स्टोरेज जाँचकर फिर कोशिश करें।');
+  }
 }
 async function api(route,data) {
   const response = await mobileShopRequest(route,data);
@@ -142,6 +147,11 @@ async function api(route,data) {
 }
 async function load() {
   try {
+    if (mobileShop && localStorage.getItem(mobileCache+'-logout')==='1') {
+      try {await api('logout',{});}
+      catch(error) {if(error.status!==401)throw error;}
+      localStorage.removeItem(mobileCache+'-logout');
+    }
     ledger = await api('ledger');
     month ??= ledger.today.slice(0,7);
     render();
@@ -2239,6 +2249,7 @@ logout.onclick=async ()=>{
   logout.disabled=true;
   try {
     if (mobileSnapshot) {
+      localStorage.setItem(mobileCache+'-logout','1');
       localStorage.removeItem(mobileCache);
       await caches.delete(mobileCache);
       mobileSnapshot=false;
