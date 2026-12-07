@@ -390,6 +390,7 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fb
 dialog:has(.rent-receipt-preview){width:min(780px,calc(100% - 24px));max-height:90vh}
 
 .rent-receipt-paper{
+  --receipt-rule-px:2;
   background:#fff;color:#121212;border:3px double #25232a;
   padding:clamp(10px,2.4vw,19px);font-size:clamp(.85rem,2.1vw,1.15rem);
   display:flex;flex-direction:column;min-height:330px
@@ -441,30 +442,31 @@ dialog:has(.rent-receipt-preview){width:min(780px,calc(100% - 24px));max-height:
 .rent-receipt-signed{display:block;padding:0;min-height:0}
 .rent-receipt-overlay{position:relative;container-type:inline-size;color:#111;overflow:hidden}
 .rent-receipt-overlay img{display:block;width:100%;height:auto}
-.receipt-art-top{aspect-ratio:1343/377}
-.receipt-art-bottom{aspect-ratio:1343/239}
+.receipt-art-top{aspect-ratio:1343/352}
+.receipt-art-bottom{aspect-ratio:1343/218}
 .receipt-art-bottom img{position:absolute;bottom:0}
 .rent-receipt-overlay strong{position:absolute;line-height:1.2;font-size:3cqw;overflow-wrap:anywhere}
 .receipt-value-number{border:1px solid currentColor;border-radius:.18em;padding:.12em .4em;display:inline-block}
-.rent-receipt-overlay .receipt-value-number{left:6.3%;top:43.25%;min-width:10%;max-width:27%;text-align:center}
-.receipt-value-date{left:75.7%;top:46.2%;width:22%}
-.receipt-value-tenant{left:8.5%;top:74.8%;width:86.5%;max-height:24%}
+.rent-receipt-overlay .receipt-value-number{left:6.3%;top:46.3%;min-width:10%;max-width:27%;text-align:center}
+.receipt-value-date{left:75.7%;top:49.5%;width:22%}
+.receipt-value-tenant{left:8.5%;top:80.1%;width:86.5%}
 .receipt-period-lines{
   display:grid;grid-template-columns:1fr 1fr;gap:1%;container-type:inline-size;
-  padding:2% 1.9%;min-height:11cqw;
+  padding:1.15% 1.9% .2%;row-gap:.25em;
 }
 .receipt-period-lines > div{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.45em;align-items:start}
 .receipt-period-lines b{white-space:nowrap;font-size:3.2cqw}
 .receipt-period-lines strong{
   min-width:0;overflow-wrap:anywhere;font-size:2.7cqw;line-height:1.55;
-  background:repeating-linear-gradient(to bottom,transparent 0 calc(1.55em - 1px),#111 calc(1.55em - 1px) 1.55em);
+  background:repeating-linear-gradient(to bottom,transparent 0 calc(1.55em - 2px),#111 calc(1.55em - 2px) 1.55em);
 }
 .rent-receipt-overlay .receipt-value-amount{
-  left:8.8%;top:55.1%;width:23.6%;height:36%;
+  left:8.8%;top:50.8%;width:23.6%;height:39.45%;
   display:grid;place-items:center;white-space:nowrap;
   font-size:min(4.4cqw,calc(34cqw / var(--amount-length)));
   line-height:1;font-variant-numeric:tabular-nums
 }
+.receipt-month-count{grid-column:1/-1;font-weight:700;font-size:2.1cqw}
 @media print{
   #print:has(.rent-receipt-paper){padding:2mm}
   .rent-receipt-paper.rent-receipt-signed{padding:0;min-height:0}

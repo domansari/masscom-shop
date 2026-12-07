@@ -1700,7 +1700,12 @@ root.addEventListener('click',async event=>{
 function rentReceiptMarkup(receipt) {
   const rental=lease(receipt.lease_id);
   const renter=tenantFor(rental);
-  const periods=[...new Set(receipt.items.map(paymentPeriod))].join(', ');
+  const calendarMonths=[...new Set(receipt.items.map(item=>item.month))].filter(month=>/^\d{4}-\d{2}$/.test(month)).sort();
+  const periods=[
+    ...(receipt.items.some(item=>item.month==='opening')?['शुरुआती बकाया']:[]),
+    ...calendarMonths.map(month=>paymentPeriod({month}))
+  ].join(', ');
+  const monthCount='कुल माह '+calendarMonths.length;
   const shops=[...new Set(receipt.items.map(item=>shopLabel(shop(lease(item.lease_id).shop_id))))].join(', ');
   const displayId=receipt.receipt_number||receipt.id;
   const date=String(receipt.paid_on).slice(0,10).split('-').reverse().join('/');
@@ -1714,7 +1719,8 @@ function rentReceiptMarkup(receipt) {
       '<strong class="receipt-value-date">'+escape(date)+'</strong>'+
       '<strong class="receipt-value-tenant">'+escape(renter?.name||rental.tenant)+'</strong></div>'+
       '<div class="receipt-period-lines"><div><b>माह</b><strong>'+escape(periods)+'</strong></div>'+
-      '<div><b>दुकान संख्या</b><strong>'+escape(shops)+'</strong></div></div>'+
+      '<div><b>दुकान संख्या</b><strong>'+escape(shops)+'</strong></div>'+
+      '<small class="receipt-month-count">'+monthCount+'</small></div>'+
       '<div class="rent-receipt-overlay receipt-art-bottom">'+artwork+amountValue+'</div></article>';
   }
   return '<article class="rent-receipt-paper"><div class="rent-receipt-heading">'+
@@ -1724,6 +1730,7 @@ function rentReceiptMarkup(receipt) {
     '<div class="rent-receipt-formline"><b>श्री</b><strong>'+escape(renter?.name||rental.tenant)+'</strong><b>से</b></div>'+
     '<div class="rent-receipt-formline rent-receipt-period"><b>माह</b><strong>'+escape(periods)+'</strong>'+
     '<b>दुकान संख्या</b><strong>'+escape(shops)+'</strong></div>'+
+    '<small class="receipt-month-count">'+monthCount+'</small>'+
     '<p class="rent-receipt-statement">का किराया प्राप्त किया ।</p>'+
     '<p class="rent-receipt-method">'+escape(methods[receipt.method]||receipt.method)+
     (receipt.transaction_id?' · UPI संदर्भ '+escape(receipt.transaction_id):'')+'</p>'+
@@ -1811,30 +1818,33 @@ async function downloadRentReceipt(paper,filename) {
     }
     const walker=document.createTreeWalker(copy,NodeFilter.SHOW_TEXT);
     const range=document.createRange();
+    const graphemes=new Intl.Segmenter('hi',{granularity:'grapheme'});
     while(walker.nextNode()){
       const node=walker.currentNode;
       const style=getComputedStyle(node.parentElement);
       const runs=[];
-      let index=0;
-      for(const char of node.data){
+      for(const {segment,index} of graphemes.segment(node.data)){
         range.setStart(node,index);
-        index+=char.length;
-        range.setEnd(node,index);
+        range.setEnd(node,index+segment.length);
         const rect=range.getBoundingClientRect();
-        if(!rect.width)continue;
         const last=runs.at(-1);
-        if(last && Math.abs(last.top-rect.top)<1)last.text+=char;
-        else runs.push({text:char,top:rect.top,left:rect.left,height:rect.height});
+        if(!rect.width){
+          if(last)last.end=index+segment.length;
+          continue;
+        }
+        if(last && Math.abs(last.top-rect.top)<1)last.end=index+segment.length;
+        else runs.push({start:index,end:index+segment.length,top:rect.top,left:rect.left,height:rect.height});
       }
       ctx.font=style.fontStyle+' '+style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
       ctx.fillStyle='#111';
       ctx.textBaseline='middle';
-      for(const run of runs)ctx.fillText(run.text,run.left,run.top+run.height/2);
+      for(const run of runs)ctx.fillText(node.data.slice(run.start,run.end),run.left,run.top+run.height/2);
       if(node.parentElement.matches('.receipt-period-lines strong,.rent-receipt-formline strong')){
         const rect=node.parentElement.getBoundingClientRect();
         const step=parseFloat(style.lineHeight)||rect.height;
         ctx.fillStyle='#111';
-        for(let y=rect.top+step-1;y<=rect.bottom;y+=step)ctx.fillRect(rect.left,y,rect.width,1);
+        const thickness=parseFloat(getComputedStyle(copy).getPropertyValue('--receipt-rule-px'))||2;
+        for(let y=rect.top+step;y<=rect.bottom+.5;y+=step)ctx.fillRect(rect.left,y-thickness,rect.width,thickness);
       }
     }
     const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.96));
