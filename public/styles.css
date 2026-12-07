@@ -325,3 +325,7 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fb
 .bazaar-period-chart li{flex:1 0 62px;text-align:center;padding:2px 3px;color:#e2e8f0;font-size:.68rem}
 .bazaar-period-chart time{font:inherit}
 .bazaar-bar-plot{display:block;width:100%;height:54px}
+
+.bazaar-month-chart li{flex-basis:36px;padding-inline:2px;font-size:.62rem}
+.bazaar-month-chart li strong{display:block;white-space:nowrap;font-size:.59rem}
+.bazaar-month-chart .bazaar-bar-plot{height:90px}

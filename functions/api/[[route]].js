@@ -99,10 +99,12 @@ const bazaarSeed = [
   [36,"D","मछली"],
   [37,"expense","खर्च"]
 ];
-async function bazaarCollectionTotals(db, from, to, selectedDay=day()) {
+async function bazaarCollectionTotals(db, from, to, selectedDay=day(), monthlyChart=false) {
   const monthStart=selectedDay.slice(0,7)+'-01';
   const nextMonth=new Date(Date.parse(monthStart)+32*86400000).toISOString().slice(0,7)+'-01';
   const firstEnd=monthStart.slice(0,8)+'10';
+  const chartFrom=monthlyChart?monthStart:from;
+  const chartTo=monthlyChart?new Date(Date.parse(nextMonth)-86400000).toISOString().slice(0,10):to;
   const yearStart=selectedDay.slice(0,4)+'-01-01';
   const yearEnd=selectedDay.slice(0,4)+'-12-31';
   const active=`FROM bazaar_daily_entries AS entries
@@ -119,7 +121,7 @@ async function bazaarCollectionTotals(db, from, to, selectedDay=day()) {
       ${active} AND (entry_date BETWEEN ?7 AND ?8 OR entry_date BETWEEN ?4 AND ?5 OR entry_date=?9)`)
       .bind(selectedDay,monthStart,nextMonth,from,to,firstEnd,yearStart,yearEnd,day()),
     db.prepare(`SELECT entry_date AS date,SUM(paise) AS amount ${active}
-      AND entry_date BETWEEN ? AND ? GROUP BY entry_date ORDER BY entry_date`).bind(from,to)
+      AND entry_date BETWEEN ? AND ? GROUP BY entry_date ORDER BY entry_date`).bind(chartFrom,chartTo)
   ]);
   return {...totals.results[0],daily:daily.results};
 }
@@ -162,7 +164,7 @@ async function bazaarRegister(db, method, data, query, request) {
     if (query.get('summary')==='1') {
       const selected=query.get('day')??day();
       if (!dateValid(selected)) return send({error:'वैध तारीख़ चुनें।'},400);
-      return send(await bazaarCollectionTotals(db,from,to,selected));
+      return send(await bazaarCollectionTotals(db,from,to,selected,query.get('chart')==='month'));
     }
     const [,rows,entries]=await db.batch([
       normalizeBazaarRows,
