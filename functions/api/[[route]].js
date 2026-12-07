@@ -108,8 +108,10 @@ async function bazaarCollectionTotals(db, from) {
     COALESCE(SUM(CASE WHEN entry_date=?1 THEN paise END),0) AS today,
     COALESCE(SUM(CASE WHEN entry_date>=?2 AND entry_date<?3 THEN paise END),0) AS month,
     COALESCE(SUM(CASE WHEN entry_date>=?4 AND entry_date<?5 THEN paise END),0) AS period
-    FROM bazaar_daily_entries
-    WHERE (entry_date>=?2 AND entry_date<?3) OR (entry_date>=?4 AND entry_date<?5)`)
+    FROM bazaar_daily_entries AS entries
+    JOIN bazaar_register AS row ON row.id=entries.row_id
+    WHERE row.section NOT LIKE 'deleted:%'
+      AND ((entry_date>=?2 AND entry_date<?3) OR (entry_date>=?4 AND entry_date<?5))`)
     .bind(today,monthStart,nextMonth,from,tenDaysLater).first();
 }
 async function bazaarRegister(db, method, data, query) {
@@ -128,14 +130,17 @@ async function bazaarRegister(db, method, data, query) {
       db.prepare("INSERT OR IGNORE INTO bazaar_register (id,section,name,amounts) VALUES (?,?,?,'[]')")
         .bind(id,section,name)));
   }
+  const lastSeedId=bazaarSeed.at(-1)[0];
+  const activeEntries=`SELECT entry_date,row_id,paise FROM bazaar_daily_entries AS entries
+    JOIN bazaar_register AS row ON row.id=entries.row_id WHERE row.section NOT LIKE 'deleted:%'`;
   const normalizeBazaarRows=db.prepare(`UPDATE bazaar_register SET section=CASE WHEN id=36 THEN 'D' ELSE section END,
     name=CASE WHEN id=24 THEN 'मोहड़ा' ELSE name END, version=version+1
     WHERE (id=36 AND section='C') OR (id=24 AND section='B' AND name IN ('मोहड़ा','मोड़ा'))`);
   if (method==='GET' && query.get('backup')==='1') {
     const [,rows,entries]=await db.batch([
       normalizeBazaarRows,
-      db.prepare('SELECT id,section,name FROM bazaar_register ORDER BY id'),
-      db.prepare('SELECT entry_date,row_id,paise FROM bazaar_daily_entries ORDER BY entry_date,row_id')
+      db.prepare("SELECT id,section,name FROM bazaar_register WHERE section NOT LIKE 'deleted:%' ORDER BY id"),
+      db.prepare(activeEntries+' ORDER BY entry_date,row_id')
     ]);
     return send({format:'masscom-bazaar-v1',rows:rows.results,entries:entries.results});
   }
@@ -148,8 +153,8 @@ async function bazaarRegister(db, method, data, query) {
     if (query.get('summary')==='1') return send(await bazaarCollectionTotals(db,from));
     const [,rows,entries]=await db.batch([
       normalizeBazaarRows,
-      db.prepare('SELECT id,section,name,version FROM bazaar_register ORDER BY id'),
-      db.prepare('SELECT entry_date,row_id,paise FROM bazaar_daily_entries WHERE entry_date BETWEEN ? AND ?').bind(from,to)
+      db.prepare("SELECT id,section,name,version,id>? AS removable FROM bazaar_register WHERE section NOT LIKE 'deleted:%' ORDER BY id").bind(lastSeedId),
+      db.prepare(activeEntries+' AND entry_date BETWEEN ? AND ?').bind(from,to)
     ]);
     return send({rows:rows.results,entries:entries.results,summary:await bazaarCollectionTotals(db,from)});
   }
@@ -158,8 +163,17 @@ async function bazaarRegister(db, method, data, query) {
     await normalizeBazaarRows.run();
     return importBazaarBackup(db,data.backup);
   }
+  if (data.action==='delete-row') {
+    if (!Number.isSafeInteger(data.id) || data.id<=lastSeedId || !Number.isSafeInteger(data.version)) {
+      return send({error:'केवल जोड़ी गई पंक्ति हटाई जा सकती है।'},400);
+    }
+    const result=await db.prepare(`UPDATE bazaar_register SET section='deleted:'||section,version=version+1
+      WHERE id=? AND version=? AND section NOT LIKE 'deleted:%'`).bind(data.id,data.version).run();
+    if (!result.meta.changes) return send({error:'पंक्ति बदल चुकी है। पेज रीफ़्रेश करें।'},409);
+    return send({ok:true});
+  }
   const row=Number.isSafeInteger(data.id)
-    ? await db.prepare('SELECT section FROM bazaar_register WHERE id=?').bind(data.id).first()
+    ? await db.prepare("SELECT section FROM bazaar_register WHERE id=? AND section NOT LIKE 'deleted:%'").bind(data.id).first()
     : null;
   if (data.id!=null && !row) return send({error:'पंक्ति नहीं मिली।'},404);
   if (data.action==='cell') {
@@ -169,10 +183,11 @@ async function bazaarRegister(db, method, data, query) {
       return send({error:'तारीख़ और राशि जाँचें। खर्च ऋणात्मक रखें।'},400);
     }
     if (paise===null) {
-      await db.prepare('DELETE FROM bazaar_daily_entries WHERE entry_date=? AND row_id=?').bind(date,data.id).run();
+      await db.prepare("DELETE FROM bazaar_daily_entries WHERE entry_date=? AND row_id=? AND EXISTS (SELECT 1 FROM bazaar_register WHERE id=row_id AND section NOT LIKE 'deleted:%')").bind(date,data.id).run();
     } else {
-      await db.prepare(`INSERT INTO bazaar_daily_entries (entry_date,row_id,paise) VALUES (?,?,?)
-        ON CONFLICT(entry_date,row_id) DO UPDATE SET paise=excluded.paise`).bind(date,data.id,paise).run();
+      await db.prepare(`INSERT INTO bazaar_daily_entries (entry_date,row_id,paise)
+        SELECT ?,id,? FROM bazaar_register WHERE id=? AND section NOT LIKE 'deleted:%'
+        ON CONFLICT(entry_date,row_id) DO UPDATE SET paise=excluded.paise`).bind(date,paise,data.id).run();
     }
     return send({ok:true});
   }
@@ -218,7 +233,8 @@ async function importBazaarBackup(db,backup) {
   const {results}=await db.prepare('SELECT id,section,name FROM bazaar_register').all();
   if (results.some(current=>{
     const incoming=rows.get(current.id);
-    return incoming && (incoming.section!==current.section || incoming.name!==current.name);
+    return incoming && (incoming.name!==current.name ||
+      (incoming.section!==current.section && 'deleted:'+incoming.section!==current.section));
   })) return send({error:'फ़ाइल में किसी मौजूदा पंक्ति का नाम या भाग अलग है। पंक्ति मिलाकर फिर कोशिश करें।'},409);
 
   const rowJson=JSON.stringify([...rows.values()]);
@@ -230,7 +246,8 @@ async function importBazaarBackup(db,backup) {
     db.prepare(`INSERT INTO bazaar_register(id,section,name,amounts)
       SELECT item.value->>'id',item.value->>'section',item.value->>'name','[]'
       FROM json_each(?) AS item WHERE 1
-      ON CONFLICT(id) DO NOTHING`).bind(rowJson),
+      ON CONFLICT(id) DO UPDATE SET section=excluded.section,version=bazaar_register.version+1
+      WHERE bazaar_register.section='deleted:'||excluded.section AND bazaar_register.name=excluded.name`).bind(rowJson),
     db.prepare(`INSERT INTO bazaar_daily_entries(entry_date,row_id,paise)
       SELECT entry.value->>'entry_date',row.id,entry.value->>'paise'
       FROM json_each(?) AS entry

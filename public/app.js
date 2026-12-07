@@ -397,9 +397,26 @@ function editBazaarRow(row) {
     '<option value="expense">E — खर्च</option></select></label>';
   modal.innerHTML='<h2>'+(row?'पंक्ति संपादित करें':'नई पंक्ति जोड़ें')+'</h2><form>'+sectionField+
     '<label>नाम<input name="name" required maxlength="100" value="'+escape(row?.name??'')+'"></label>'+
-    '<p class="error" role="alert"></p><div class="toolbar"><button type="button">रद्द करें</button>'+
+    '<p class="error" role="alert"></p><div class="toolbar">'+
+    (row?.removable?'<button type="button" id="bazaar-delete-row">पंक्ति हटाएँ</button>':'')+
+    '<button type="button" id="bazaar-row-cancel">रद्द करें</button>'+
     '<button class="primary" type="submit">सेव करें</button></div></form>';
-  modal.querySelector('button[type=button]').onclick=()=>modal.close();
+  modal.querySelector('#bazaar-row-cancel').onclick=()=>modal.close();
+  const deleteButton=modal.querySelector('#bazaar-delete-row');
+  deleteButton?.addEventListener('click',async ()=>{
+    if (!window.confirm('“'+row.name+'” और इसकी सभी तारीख़ों की एंट्रियाँ शीट से हटाएँ?')) return;
+    const buttons=[...modal.querySelectorAll('button')];
+    buttons.forEach(button=>{button.disabled=true;});
+    try {
+      await api('bazaar-register',{action:'delete-row',id:row.id,version:row.version});
+      modal.close();
+      await loadBazaarRows();
+    } catch (failure) {
+      modal.querySelector('.error').textContent=failure.message;
+    } finally {
+      buttons.forEach(button=>{button.disabled=false;});
+    }
+  });
   modal.querySelector('form').onsubmit=event=>submit(event,async values=>{
     await api('bazaar-register',{action:'row',id:row?.id,version:row?.version,...values,requestId});
     modal.close();
