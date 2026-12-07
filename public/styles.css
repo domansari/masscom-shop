@@ -241,7 +241,7 @@ main:has(> .bazaar-register) .dashboard-clock time{color:#33473d}
 .bazaar-register tbody th{font-weight:500}
 .bazaar-register td{text-align:right}
 .bazaar-register td:last-child{text-align:center}
-.bazaar-register .bazaar-total{background:#eef5ef;font-weight:700}
+.bazaar-register .bazaar-total{background:#dceee2;color:#16432c;font-weight:700}
 .bazaar-register tfoot .bazaar-total{background:#dceee2}
 .bazaar-register [data-bazaar-row]{padding:0 6px;line-height:1.15}
 .bazaar-register td:has([data-bazaar-date]){padding:0}
@@ -284,3 +284,8 @@ body:has(main > .bazaar-register) #modal .toolbar{justify-content:flex-end;gap:8
 .bazaar-register tr[data-bazaar-section="D"] input{background:#dceee2;color:#16432c}
 .bazaar-register tr[data-bazaar-section="D"] :is(th,td){border-color:#accab6}
 .bazaar-register tr[data-bazaar-section="D"] th{font-weight:700}
+
+.bazaar-backup{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px}
+.bazaar-backup p:empty{display:none}
+body:has(main > .bazaar-register) #modal p{color:#40574b}
+body:has(main > .bazaar-register) #modal p.error{color:#a21d2c}

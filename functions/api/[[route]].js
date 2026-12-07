@@ -84,7 +84,7 @@ const bazaarSeed = [
   [21,"A","राजा रफ़ीक"],
   [22,"A","इसराइल राजा"],
   [23,"A","छागुर"],
-  [24,"B","मोहड़ा"],
+  [24,"B","मोड़ा"],
   [25,"C","शेरा"],
   [26,"C","आजाद"],
   [27,"C","गफ्फार"],
@@ -128,6 +128,17 @@ async function bazaarRegister(db, method, data, query) {
       db.prepare("INSERT OR IGNORE INTO bazaar_register (id,section,name,amounts) VALUES (?,?,?,'[]')")
         .bind(id,section,name)));
   }
+  const normalizeBazaarRows=db.prepare(`UPDATE bazaar_register SET section=CASE WHEN id=36 THEN 'D' ELSE section END,
+    name=CASE WHEN id=24 THEN 'मोड़ा' ELSE name END, version=version+1
+    WHERE (id=36 AND section='C') OR (id=24 AND section='B' AND name='मोहड़ा')`);
+  if (method==='GET' && query.get('backup')==='1') {
+    const [,rows,entries]=await db.batch([
+      normalizeBazaarRows,
+      db.prepare('SELECT id,section,name FROM bazaar_register ORDER BY id'),
+      db.prepare('SELECT entry_date,row_id,paise FROM bazaar_daily_entries ORDER BY entry_date,row_id')
+    ]);
+    return send({format:'masscom-bazaar-v1',rows:rows.results,entries:entries.results});
+  }
   if (method==='GET') {
     const from=query.get('from');
     const to=query.get('to');
@@ -136,13 +147,17 @@ async function bazaarRegister(db, method, data, query) {
     }
     if (query.get('summary')==='1') return send(await bazaarCollectionTotals(db,from));
     const [,rows,entries]=await db.batch([
-      db.prepare("UPDATE bazaar_register SET section='D',version=version+1 WHERE id=36 AND section='C'"),
+      normalizeBazaarRows,
       db.prepare('SELECT id,section,name,version FROM bazaar_register ORDER BY id'),
       db.prepare('SELECT entry_date,row_id,paise FROM bazaar_daily_entries WHERE entry_date BETWEEN ? AND ?').bind(from,to)
     ]);
     return send({rows:rows.results,entries:entries.results,summary:await bazaarCollectionTotals(db,from)});
   }
   if (method!=='POST') return send({error:'अनुरोध अमान्य है।'},405);
+  if (data.action==='import') {
+    await normalizeBazaarRows.run();
+    return importBazaarBackup(db,data.backup);
+  }
   const row=Number.isSafeInteger(data.id)
     ? await db.prepare('SELECT section FROM bazaar_register WHERE id=?').bind(data.id).first()
     : null;
@@ -168,12 +183,61 @@ async function bazaarRegister(db, method, data, query) {
       .bind(name,data.id,data.version ?? -1).run();
     if (!result.meta.changes) return send({error:'पंक्ति बदल चुकी है। पेज रीफ़्रेश करें।'},409);
   } else {
-    if (!['A','B','C'].includes(data.section) || typeof data.requestId!=='string' ||
+    if (!['A','B','C','expense'].includes(data.section) || typeof data.requestId!=='string' ||
         !/^[0-9a-f-]{36}$/.test(data.requestId)) return send({error:'पंक्ति का विवरण जाँचें।'},400);
     await db.prepare(`INSERT INTO bazaar_register (section,name,amounts,request_id)
       VALUES (?,?,'[]',?) ON CONFLICT(request_id) DO NOTHING`).bind(data.section,name,data.requestId).run();
   }
   return send({ok:true});
+}
+
+async function importBazaarBackup(db,backup) {
+  const invalid=()=>send({error:'बाज़ार बैकअप का फ़ॉर्मेट, तारीख़ें और राशियाँ जाँचें।'},400);
+  if (backup?.format!=='masscom-bazaar-v1' || !Array.isArray(backup.rows) || !Array.isArray(backup.entries)) return invalid();
+
+  const rows=new Map();
+  for (const row of backup.rows) {
+    if (!row || !Number.isSafeInteger(row.id) || row.id<1 || rows.has(row.id) ||
+        !['A','B','C','D','expense'].includes(row.section) || (row.section==='D')!==(row.id===36) ||
+        typeof row.name!=='string' || !row.name.trim() || row.name.length>100) return invalid();
+    rows.set(row.id,row);
+  }
+
+  const keys=new Set();
+  for (const entry of backup.entries) {
+    if (!entry) return invalid();
+    const row=rows.get(entry.row_id);
+    const key=entry.row_id+':'+entry.entry_date;
+    if (!row || typeof entry.entry_date!=='string' || !dateValid(entry.entry_date) ||
+        !Number.isSafeInteger(entry.paise) || Math.abs(entry.paise)>100000000000 ||
+        (row.section==='expense'?entry.paise>0:entry.paise<0) || keys.has(key)) return invalid();
+    keys.add(key);
+  }
+
+  const {results}=await db.prepare('SELECT id,section,name FROM bazaar_register').all();
+  if (results.some(current=>{
+    const incoming=rows.get(current.id);
+    return incoming && (incoming.section!==current.section || incoming.name!==current.name);
+  })) return send({error:'फ़ाइल में किसी मौजूदा पंक्ति का नाम या भाग अलग है। पंक्ति मिलाकर फिर कोशिश करें।'},409);
+
+  const rowJson=JSON.stringify(backup.rows);
+  const entryJson=JSON.stringify(backup.entries.map(entry=>{
+    const row=rows.get(entry.row_id);
+    return {...entry,section:row.section,name:row.name};
+  }));
+  const [,inserted]=await db.batch([
+    db.prepare(`INSERT INTO bazaar_register(id,section,name,amounts)
+      SELECT item.value->>'id',item.value->>'section',item.value->>'name','[]'
+      FROM json_each(?) AS item WHERE 1
+      ON CONFLICT(id) DO NOTHING`).bind(rowJson),
+    db.prepare(`INSERT INTO bazaar_daily_entries(entry_date,row_id,paise)
+      SELECT entry.value->>'entry_date',row.id,entry.value->>'paise'
+      FROM json_each(?) AS entry
+      JOIN bazaar_register AS row ON row.id=entry.value->>'row_id'
+        AND row.section=entry.value->>'section' AND row.name=entry.value->>'name'
+      WHERE 1 ON CONFLICT(entry_date,row_id) DO NOTHING`).bind(entryJson)
+  ]);
+  return send({inserted:inserted.meta.changes,skipped:backup.entries.length-inserted.meta.changes});
 }
 
 async function verifyPassword(db,request,password) {
