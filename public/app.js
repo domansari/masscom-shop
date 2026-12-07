@@ -377,7 +377,7 @@ function bazaarRegisterPanel() {
       (row.section==='expense'?'E':row.section)+'</td><td>'+(['A','C'].includes(row.section)?index+1:'')+
       '</td><th scope="row">'+escape(row.name)+'</th>'+amounts+'<td data-row-total></td>'+
       '<td><button type="button" data-bazaar-row="'+row.id+'" aria-label="'+escape(row.name+' की पंक्ति संपादित करें')+
-      '" title="संपादित करें">✎</button></td></tr>';
+      '" title="एडिट">एडिट</button></td></tr>';
   };
   const group=section=>bazaarRows.filter(row=>row.section===section).map(renderRow).join('');
   const headings=dates.map(date=>'<th'+dateClass(date)+' scope="col">'+bazaarWeekday.format(new Date(date))+
