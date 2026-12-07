@@ -380,7 +380,7 @@ function bazaarRegisterPanel() {
     '<th scope="col">भाग</th><th scope="col">क्रम सं.</th><th scope="col">नाम</th>'+headings+
     '<th scope="col">टोटल</th><th scope="col">कार्रवाई</th></tr></thead><tbody>'+
     group('A')+subtotal('टोटल कमीशन – एजेंट','A')+group('B')+group('C')+subtotal('भाग C का कुल','C')+
-    group('expense')+'</tbody><tfoot>'+subtotal('कुल (खर्च घटाकर)','all')+'</tfoot></table></div></section>';
+    group('D')+group('expense')+'</tbody><tfoot>'+subtotal('कुल (खर्च घटाकर)','all')+'</tfoot></table></div></section>';
 }
 function editBazaarRow(row) {
   const requestId=crypto.randomUUID();

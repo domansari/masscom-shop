@@ -96,7 +96,7 @@ const bazaarSeed = [
   [33,"C","जमालु"],
   [34,"C","अकबर"],
   [35,"C","लाला"],
-  [36,"C","मछली"],
+  [36,"D","मछली"],
   [37,"expense","खर्च"]
 ];
 async function bazaarCollectionTotals(db, from) {
@@ -135,7 +135,8 @@ async function bazaarRegister(db, method, data, query) {
       return send({error:'अधिकतम 31 दिनों की वैध तारीख़ें चुनें।'},400);
     }
     if (query.get('summary')==='1') return send(await bazaarCollectionTotals(db,from));
-    const [rows,entries]=await db.batch([
+    const [,rows,entries]=await db.batch([
+      db.prepare("UPDATE bazaar_register SET section='D',version=version+1 WHERE id=36 AND section='C'"),
       db.prepare('SELECT id,section,name,version FROM bazaar_register ORDER BY id'),
       db.prepare('SELECT entry_date,row_id,paise FROM bazaar_daily_entries WHERE entry_date BETWEEN ? AND ?').bind(from,to)
     ]);

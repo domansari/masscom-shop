@@ -279,3 +279,8 @@ body:has(main > .bazaar-register) #modal button.primary:hover{background:#185c37
 body:has(main > .bazaar-register) #modal .error{color:#a21d2c}
 body:has(main > .bazaar-register) #modal .error:empty{display:none}
 body:has(main > .bazaar-register) #modal .toolbar{justify-content:flex-end;gap:8px;margin:0}
+
+.bazaar-register tr[data-bazaar-section="D"],
+.bazaar-register tr[data-bazaar-section="D"] input{background:#dceee2;color:#16432c}
+.bazaar-register tr[data-bazaar-section="D"] :is(th,td){border-color:#accab6}
+.bazaar-register tr[data-bazaar-section="D"] th{font-weight:700}
