@@ -270,7 +270,7 @@ let bazaarSummary;
 let bazaarSummaryRequest=0;
 let bazaarLoading=false;
 let bazaarError='';
-const bazaarWeekday=new Intl.DateTimeFormat('hi-IN',{weekday:'long',timeZone:'UTC'});
+const bazaarWeekday=new Intl.DateTimeFormat('hi-IN',{weekday:'short',timeZone:'UTC'});
 const bazaarAmount=new Intl.NumberFormat('hi-IN',{maximumFractionDigits:2});
 const bazaarDateLabel=date=>date.slice(8)+'/'+date.slice(5,7)+'/'+date.slice(0,4);
 const shiftBazaarDate=(date,days)=>new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);
@@ -350,7 +350,7 @@ function bazaarRegisterPanel() {
   const range=bazaarRange??defaultBazaarRange();
   const controls='<form id="bazaar-range"><label>से<input type="date" name="from" required value="'+range.from+
     '"></label><label>तक<input type="date" name="to" required value="'+range.to+
-    '"></label><button type="submit">दिखाएँ</button><button type="button" id="bazaar-next">अगले 10 दिन</button></form>';
+    '"></label><button type="submit">दिखाएँ</button><button type="button" id="bazaar-prev">पिछले 10 दिन</button><button type="button" id="bazaar-next">अगले 10 दिन</button></form>';
   const start='<section class="panel bazaar-register"><div class="toolbar"><h2>बाज़ार वसूली</h2>'+
     (bazaarRows&&!bazaarLoading?'<button class="primary" id="bazaar-add">नई पंक्ति जोड़ें</button>':'')+
     '</div>'+controls+'<p class="error" id="bazaar-error" role="alert">'+escape(bazaarError)+'</p>';
@@ -370,12 +370,13 @@ function bazaarRegisterPanel() {
       (row.section==='expense'?'':row.section)+'</td><td>'+(['A','C'].includes(row.section)?index+1:'')+
       '</td><th scope="row">'+escape(row.name)+'</th>'+amounts+'<td data-row-total></td>'+
       '<td><button type="button" data-bazaar-row="'+row.id+'" aria-label="'+escape(row.name+' की पंक्ति संपादित करें')+
-      '">संपादित करें</button></td></tr>';
+      '" title="संपादित करें">✎</button></td></tr>';
   };
   const group=section=>bazaarRows.filter(row=>row.section===section).map(renderRow).join('');
   const headings=dates.map(date=>'<th scope="col">'+bazaarWeekday.format(new Date(date))+
-    '<br><time datetime="'+date+'">'+bazaarDateLabel(date)+'</time></th>').join('');
-  return start+'<div class="table" tabindex="0" aria-label="बाज़ार वसूली की तालिका"><table><thead><tr>'+
+    '<br><time datetime="'+date+'">'+bazaarDateLabel(date).slice(0,5)+'</time></th>').join('');
+  return start+'<div class="table" tabindex="0" aria-label="बाज़ार वसूली की तालिका"><table><colgroup><col class="bazaar-col-section"><col class="bazaar-col-index"><col class="bazaar-col-name">'+
+    '<col span="'+dates.length+'"><col class="bazaar-col-total"><col class="bazaar-col-action"></colgroup><thead><tr>'+
     '<th scope="col">भाग</th><th scope="col">क्रम सं.</th><th scope="col">नाम</th>'+headings+
     '<th scope="col">टोटल</th><th scope="col">कार्रवाई</th></tr></thead><tbody>'+
     group('A')+subtotal('टोटल कमीशन – एजेंट','A')+group('B')+group('C')+subtotal('भाग C का कुल','C')+
@@ -454,8 +455,8 @@ function bindBazaarRegister() {
   });
   async function openRange(from,to) {
     if (bazaarLoading) return;
-    if (!from || !to || from>to || Date.parse(to)-Date.parse(from)>30*86400000) {
-      error.textContent='अधिकतम 31 दिनों की वैध तारीख़ें चुनें।';
+    if (!from || !to || from>to || Date.parse(to)-Date.parse(from)>9*86400000) {
+      error.textContent='अधिकतम 10 दिनों की वैध तारीख़ें चुनें।';
       return;
     }
     if (await saveChanges()) await loadBazaarRows({from,to});
@@ -464,6 +465,10 @@ function bindBazaarRegister() {
     event.preventDefault();
     const values=new FormData(event.currentTarget);
     void openRange(values.get('from'),values.get('to'));
+  };
+  panel.querySelector('#bazaar-prev').onclick=()=>{
+    const to=shiftBazaarDate((bazaarRange??defaultBazaarRange()).from,-1);
+    void openRange(shiftBazaarDate(to,-9),to);
   };
   panel.querySelector('#bazaar-next').onclick=()=>{
     const from=shiftBazaarDate((bazaarRange??defaultBazaarRange()).to,1);
