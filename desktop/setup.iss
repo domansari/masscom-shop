@@ -1,7 +1,7 @@
 [Setup]
 AppId=MasscomShopOffline
 AppName=Masscom Shop Offline
-AppVersion=1.1.2
+AppVersion=1.1.3
 DefaultDirName={localappdata}\Programs\MasscomShop
 DefaultGroupName=Masscom Shop
 PrivilegesRequired=lowest
@@ -12,11 +12,12 @@ OutputBaseFilename=Masscom-Shop-Offline-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=shop-desktop.ico
 CloseApplications=yes
 
 [Files]
 Source: "..\desktop-stage\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Masscom Shop Offline"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\Launch-MasscomShop.ps1"""; WorkingDir: "{app}"
-Name: "{autodesktop}\Masscom Shop Offline"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\Launch-MasscomShop.ps1"""; WorkingDir: "{app}"
+Name: "{group}\Masscom Shop Offline"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\Launch-MasscomShop.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\desktop\shop-desktop.ico"; IconIndex: 0
+Name: "{autodesktop}\Masscom Shop Offline"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\Launch-MasscomShop.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\desktop\shop-desktop.ico"; IconIndex: 0
