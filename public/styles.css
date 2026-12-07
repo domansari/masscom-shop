@@ -293,5 +293,7 @@ body:has(main > .bazaar-register) #modal .toolbar{justify-content:flex-end;gap:8
 body:has(main > .bazaar-register) #modal p{color:#40574b}
 body:has(main > .bazaar-register) #modal p.error{color:#a21d2c}
 
-.bazaar-register :is(th,td).bazaar-highlight,
-.bazaar-register tr td.bazaar-highlight input{background:#f1e4d3;color:#493725}
+.bazaar-register tr[data-bazaar-section]:not([data-bazaar-section="D"]) td.bazaar-highlight,
+.bazaar-register tr[data-bazaar-section]:not([data-bazaar-section="D"]) td.bazaar-highlight input{
+  background:#f1e4d3;color:#493725
+}
