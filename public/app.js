@@ -196,7 +196,7 @@ function tenancyPayments(receipts) {
       item.month>paidMonth ? 'एडवांस जमा' : 'चालू किराया';
     return [showDate(item.paid_on),kind,paymentPeriod(item),money(item.amount),
       escape(methods[receipt.method]),escape(receipt.receipt_number || '—'),
-      action('print',receipt.id,'रसीद प्रिंट करें')];
+      action('print',receipt.id,'रसीद देखें / प्रिंट करें')];
   }));
   const total = receipts.reduce((sum,p)=>sum+p.amount,0);
   return '<details><summary>जमा भुगतान देखें · '+money(total)+'</summary>'+
@@ -1222,12 +1222,12 @@ function render(error = '') {
       '<hr>'+toolbar('मासिक किराया','<label>किराये का महीना<select id="month">'+monthOptions+'</select></label>') +
       table(['दुकान','किरायेदार','किराया','जमा','बाकी',''],rentRows(month).filter(({l})=>inRentMarket(l)).map(({l,paid,balance})=>[
         escape(shopLabel(shop(l.shop_id))),escape(tenantFor(l)?.name ?? l.tenant),money(l.rent),money(paid),money(balance),
-        balance>0?action(tenantFor(l)?.id?'tenant-payment':'payment',tenantFor(l)?.id || l.id,'सभी दुकानों का किराया जमा करें','pay'):'पूरा जमा '+action(tenantFor(l)?.id?'tenant-payment':'payment',tenantFor(l)?.id || l.id,'अन्य माह जमा करें','pay')
+        (balance>0?action(tenantFor(l)?.id?'tenant-payment':'payment',tenantFor(l)?.id || l.id,'सभी दुकानों का किराया जमा करें','pay'):'पूरा जमा '+action(tenantFor(l)?.id?'tenant-payment':'payment',tenantFor(l)?.id || l.id,'अन्य माह जमा करें','pay'))+receiptActionFor(l.id,month)
       ]));
     body += toolbar('शुरुआती बकाया') + table(['दुकान','किरायेदार','शुरुआत में दर्ज रकम','जमा','अब बाकी',''],
       openingRows().filter(({l})=>inRentMarket(l)).map(({l,paid,balance})=>[
         escape(shopLabel(shop(l.shop_id))),escape(tenantFor(l)?.name ?? l.tenant),money(l.opening),money(paid),money(balance),
-        balance>0?action(tenantFor(l)?.id?'tenant-payment':'opening-payment',tenantFor(l)?.id || l.id,'सभी दुकानों का बकाया जमा करें','pay'):'पूरा जमा'
+        (balance>0?action(tenantFor(l)?.id?'tenant-payment':'opening-payment',tenantFor(l)?.id || l.id,'सभी दुकानों का बकाया जमा करें','pay'):'पूरा जमा')+receiptActionFor(l.id,'opening')
       ]));
   } else if (route === 'receipts') {
     const receiptMonths = [...new Set(ledger.payments.map(p=>p.month))].sort((a,b)=>
@@ -1254,7 +1254,7 @@ function render(error = '') {
       });
     body = toolbar('किराये की रसीदें',receiptControls) + table(['भुगतान की तारीख','दुकान','किरायेदार','किराये का महीना','राशि','भुगतान का तरीका','ट्रांज़ैक्शन आईडी','रसीद नंबर',''],receipts.map(p=>[
       showDate(p.paid_on),[...new Set(p.items.map(item=>escape(shopLabel(shop(lease(item.lease_id).shop_id)))))].join('<br>'),escape(lease(p.lease_id).tenant),
-      p.items.map(paymentPeriod).join(' · '),money(p.amount),escape(methods[p.method]),escape(p.transaction_id || '—'),escape(p.receipt_number || '—'),action('edit-receipt',p.id,'रसीद संपादित करें','edit')+' '+action('print',p.id,'प्रिंट करें')
+      p.items.map(paymentPeriod).join(' · '),money(p.amount),escape(methods[p.method]),escape(p.transaction_id || '—'),escape(p.receipt_number || '—'),action('edit-receipt',p.id,'रसीद संपादित करें','edit')+' '+action('print',p.id,'रसीद देखें / प्रिंट करें')
     ]));
   } else {
     const metrics = [...collectionMetrics(current),
@@ -1393,7 +1393,7 @@ async function submit(event,save) {
   catch (failure) {error.textContent=failure instanceof TypeError ? 'इंटरनेट कनेक्शन जाँचकर फिर कोशिश करें।' : failure.message;}
   finally {button.disabled=false;}
 }
-function dialog(title,fields,route,convert,button='सेव करें') {
+function dialog(title,fields,route,convert,button='सेव करें',afterSave) {
   modal.innerHTML='<h2>'+title+'</h2><form>'+fields+'<p class="error" role="alert"></p>'+
     '<div class="toolbar"><button type="button" id="cancel">रद्द करें</button><button class="primary" type="submit">'+button+'</button></div></form>';
   modal.querySelector('#cancel').onclick=()=>modal.close();
@@ -1401,6 +1401,7 @@ function dialog(title,fields,route,convert,button='सेव करें') {
     await api(route,await convert(values));
     modal.close();
     await load();
+    afterSave?.();
   });
   modal.showModal();
 }
@@ -1433,18 +1434,17 @@ root.addEventListener('click',async event=>{
   }
   if (name==='send-rent-reminder') {
     const row=tenantDueRows.find(item=>(button.dataset.kind==='tenant'?item.id:item.leaseId)===id);
-    if (!row || !window.confirm(row.name+' को '+money(row.total)+' के बकाया किराये का WhatsApp संदेश भेजें?')) return;
-    button.disabled=true;
-    button.textContent='भेजा जा रहा है…';
-    messageStatus='WhatsApp संदेश भेजा जा रहा है…';
-    try {
-      const result=await api('send-rent-reminder',{id,kind:button.dataset.kind,as_of:tenantDueMonth});
-      messageStatus=row.name+' के लिए Meta ने संदेश स्वीकार किया (ID: '+result.message_id+')। WhatsApp delivery की पुष्टि बाकी है।';
-      await load();
-    } catch (error) {
-      messageStatus=error.message;
-      render();
-    }
+    if (!row) return;
+    confirmShopWhatsApp({
+      description:row.name+' · बकाया '+money(row.total),
+      phone:row.phone,
+      send:phone=>api('send-rent-reminder',{id,kind:button.dataset.kind,as_of:tenantDueMonth,phone}),
+      done:()=>{
+        messageStatus='Meta ने बकाया संदेश स्वीकार किया। WhatsApp पर पहुँचने की पुष्टि बाकी है।';
+        modal.close();
+        render();
+      }
+    });
     return;
   }
   if (name==='deposit-details') {
@@ -1680,15 +1680,76 @@ root.addEventListener('click',async event=>{
       input.required = isUpi;
     });
   }
-  if (name==='print') {
-    const p=receiptRows().find(item=>item.id===id);
-    const l=lease(p.lease_id);
-    document.querySelector('#print').innerHTML='<h1>किराये की रसीद</h1><p>मासकॉम इन्फोटेक सॉल्यूशंस</p><p>ऐप रसीद आईडी '+escape(p.id)+
-      '</p>'+(p.receipt_number?'<p>रसीद नंबर '+escape(p.receipt_number)+'</p>':'')+'<hr><p>इनसे प्राप्त हुआ '+escape(l.tenant)+'</p>'+table(['दुकान','किराये का महीना','जमा राशि'],p.items.map(item=>[escape(shopLabel(shop(lease(item.lease_id).shop_id))),paymentPeriod(item),money(item.amount)]))+
-      '<p>भुगतान की तारीख '+showDate(p.paid_on)+'</p><p>भुगतान का तरीका '+escape(methods[p.method])+'</p>'+(p.transaction_id?'<p>यूपीआई ट्रांज़ैक्शन आईडी '+escape(p.transaction_id)+'</p>':'')+'<h2>'+money(p.amount)+'</h2><p>अधिकृत हस्ताक्षर ____________________</p>';
-    window.print();
-  }
+  if (name==='print') openRentReceipt(id);
 });
+function rentReceiptMarkup(receipt) {
+  const rental=lease(receipt.lease_id);
+  const renter=tenantFor(rental);
+  const lines=receipt.items.map(item=>{
+    const allocation=lease(item.lease_id);
+    return [escape(shopLabel(shop(allocation.shop_id))),paymentPeriod(item),money(item.amount)];
+  });
+  return '<article class="rent-receipt-paper"><header><img src="/dashboard-logo.png" alt="" width="62" height="44">'+
+    '<div><h2>किराये की रसीद</h2><p>मासकॉम इन्फोटेक सॉल्यूशंस</p></div>'+
+    '<dl><dt>रसीद नंबर</dt><dd>'+escape(receipt.receipt_number||receipt.id)+'</dd>'+
+    '<dt>जमा तारीख़</dt><dd>'+showDate(receipt.paid_on)+'</dd></dl></header>'+
+    '<div class="rent-receipt-details"><p><b>किरायेदार</b> '+escape(renter?.name||rental.tenant)+'</p>'+
+    '<p><b>भुगतान</b> '+escape(methods[receipt.method]||receipt.method)+'</p>'+
+    (receipt.transaction_id?'<p><b>UPI संदर्भ</b> '+escape(receipt.transaction_id)+'</p>':'')+'</div>'+
+    table(['दुकान','किराये का महीना','जमा राशि'],lines)+
+    '<footer><div>कुल जमा <strong>'+money(receipt.amount)+'</strong></div><span>अधिकृत हस्ताक्षर ____________________</span></footer></article>';
+}
+function confirmShopWhatsApp({description,phone,send,done,back}) {
+  modal.innerHTML='<h2>WhatsApp नंबर की पुष्टि करें</h2><form><p>'+escape(description)+'</p>'+
+    '<label>मोबाइल नंबर (+91)<input name="phone" type="tel" inputmode="numeric" autocomplete="off" required pattern="[1-9][0-9]{9}" maxlength="10" value="'+
+    escape(String(phone||'').replace(/\D/g,'').slice(-10))+'"></label>'+
+    '<p class="error" role="alert"></p><div class="toolbar"><button type="button">रद्द करें</button>'+
+    '<button type="submit" class="primary">पुष्टि करके भेजें</button></div></form>';
+  modal.querySelector('button[type=button]').onclick=back??(()=>modal.close());
+  modal.querySelector('form').onsubmit=event=>submit(event,async ({phone})=>{
+    await send(phone);
+    done();
+  });
+  if (!modal.open) modal.showModal();
+  modal.querySelector('input').focus();
+}
+function openRentReceipt(id,confirmOnSave=false) {
+  const receipt=receiptRows().find(item=>item.id===id);
+  if (!receipt) {window.alert('रसीद नहीं मिली। किराये की रसीदें फिर से खोलें।');return;}
+  const rental=lease(receipt.lease_id);
+  const renter=tenantFor(rental);
+  const markup=rentReceiptMarkup(receipt);
+  let requestId=crypto.randomUUID();
+  const draw=(status='')=>{
+    modal.innerHTML='<div class="rent-receipt-preview">'+markup+
+      '<div class="toolbar"><div><button type="button" data-receipt-print>प्रिंट करें</button> '+
+      '<button type="button" class="primary" data-receipt-whatsapp>WhatsApp</button></div><button type="button" data-receipt-close>बंद करें</button></div>'+
+      '<p role="status">'+escape(status)+'</p></div>';
+    modal.querySelector('[data-receipt-close]').onclick=()=>modal.close();
+    modal.querySelector('[data-receipt-print]').onclick=()=>{
+      document.querySelector('#print').innerHTML=markup;
+      window.print();
+    };
+    modal.querySelector('[data-receipt-whatsapp]').onclick=confirm;
+    if (!modal.open) modal.showModal();
+  };
+  const confirm=()=>confirmShopWhatsApp({
+    description:'किराया रसीद '+(receipt.receipt_number||receipt.id)+' · '+(renter?.name||rental.tenant)+' · '+money(receipt.amount),
+    phone:renter?.phone||rental.phone,
+    send:phone=>api('send-rent-receipt',{id,phone,requestId}),
+    done:()=>{
+      requestId=crypto.randomUUID();
+      draw('Meta ने WhatsApp रसीद स्वीकार की। पहुँचने की पुष्टि बाकी है।');
+    },
+    back:()=>draw()
+  });
+  if (confirmOnSave) confirm();
+  else draw();
+}
+function receiptActionFor(leaseId,period) {
+  const payment=ledger.payments.find(item=>item.lease_id===leaseId && item.month===period);
+  return payment?' '+action('print',payment.receipt_group||payment.id,'रसीद देखें / प्रिंट करें'):'';
+}
 function paymentCategory(period,current) {
   return period==='opening' || period<current ? 'arrears' : period===current ? 'current' : 'advance';
 }
@@ -1738,7 +1799,7 @@ function openTenantPayment(name,id) {
       }).filter(item=>item.amount>0);
       if (!items.length) throw new Error('किसी महीने या बकाये की राशि चुनें।');
       return {id:paymentId,receipt_number,paid_on,method,transaction_id,items};
-    },'भुगतान सेव करें');
+    },'भुगतान सेव करें',()=>openRentReceipt(paymentId,true));
   const paymentFields = [...modal.querySelectorAll('[name^="period_"]')];
   const updateTotal = ()=>{modal.querySelector('#payment-total').textContent=money(paymentFields.reduce((sum,input)=>sum+minor(input.value),0));};
   const currentFields = paymentFields.filter(input=>paymentCategory(input.name.split('/')[1],current)==='current');

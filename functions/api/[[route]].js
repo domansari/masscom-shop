@@ -569,6 +569,72 @@ export async function onRequest({request,env}) {
       if (failure) return failure;
       return send({ok:true});
     }
+    if (method === 'POST' && route === 'send-rent-receipt') {
+      const phone=tenantPhone(data.phone);
+      if (!/^[1-9]\d{9}$/.test(phone)) return send({error:'प्राप्तकर्ता का सही 10 अंकों का नंबर पुष्टि करें।'},400);
+      if (typeof data.id!=='string' || !/^[\w-]{1,120}$/.test(data.id) ||
+          typeof data.requestId!=='string' || !/^[a-f0-9-]{36}$/i.test(data.requestId)) {
+        return send({error:'सही रसीद चुनें।'},400);
+      }
+      if (env.SHOP_LOCAL_MODE) return send({error:'WhatsApp भेजने के लिए ऑनलाइन Shop ऐप खोलें।'},503);
+      const token=env.WHATSAPP_ACCESS_TOKEN;
+      const sender=text(env.WHATSAPP_PHONE_NUMBER_ID,64);
+      const template=text(env.WHATSAPP_RECEIPT_TEMPLATE_NAME||'rent_receipt_hi',512);
+      const version=text(env.WHATSAPP_GRAPH_API_VERSION||'v27.0',12);
+      if (typeof token!=='string' || token.length<20 || !/^\d{5,30}$/.test(sender) ||
+          !/^[a-z0-9_]+$/.test(template) || !/^v\d+\.\d+$/.test(version)) {
+        return send({error:'WhatsApp रसीद सेवा की सेटिंग अभी बाकी है।'},503);
+      }
+      const {results:items}=await db.prepare(`SELECT p.id,p.month,p.amount,p.paid_on,p.method,p.receipt_number,
+        COALESCE(t.name,l.tenant) AS tenant, s.code AS shop, COALESCE(m.name,'बिना मार्केट') AS market
+        FROM payments p JOIN leases l ON l.id=p.lease_id JOIN shops s ON s.id=l.shop_id
+        LEFT JOIN tenants t ON t.id=l.tenant_id LEFT JOIN markets m ON m.id=s.market_id
+        WHERE p.receipt_group=? OR (p.receipt_group IS NULL AND p.id=?) ORDER BY p.rowid`).bind(data.id,data.id).all();
+      const receipt=items.find(item=>item.id===data.id);
+      if (!receipt) return send({error:'किराये की रसीद नहीं मिली।'},404);
+      const labels={Cash:'नकद',UPI:'यूपीआई','Bank Transfer':'बैंक ट्रांसफ़र',Cheque:'चेक'};
+      const periods=[...new Set(items.map(item=>item.month))].sort().map(month=>month==='opening'?'शुरुआती बकाया':
+        new Intl.DateTimeFormat('hi-IN',{timeZone:'UTC',month:'long',year:'numeric'}).format(new Date(month+'-01T00:00:00Z')));
+      const shops=[...new Set(items.map(item=>item.market+' / '+item.shop))];
+      const asLine=value=>String(value).replace(/\s+/g,' ').trim().slice(0,350)||'—';
+      const total=items.reduce((sum,item)=>sum+item.amount,0);
+      const params=[receipt.tenant,receipt.receipt_number||receipt.id,
+        receipt.paid_on.split('-').reverse().join('/'),shops.join(', '),periods.join(', '),
+        (total/100).toLocaleString('hi-IN',{minimumFractionDigits:2,maximumFractionDigits:2}),
+        labels[receipt.method]||receipt.method].map(asLine);
+      await db.prepare(`CREATE TABLE IF NOT EXISTS rent_receipt_whatsapp_requests (
+        id TEXT PRIMARY KEY, target TEXT NOT NULL, message_id TEXT, created_at INTEGER NOT NULL)`).run();
+      const target=hex(await digest(receipt.id+':'+phone));
+      const claimed=await db.prepare('INSERT OR IGNORE INTO rent_receipt_whatsapp_requests(id,target,created_at) VALUES(?,?,?)')
+        .bind(data.requestId,target,Date.now()).run();
+      if (!claimed.meta.changes) {
+        const prior=await db.prepare('SELECT target,message_id FROM rent_receipt_whatsapp_requests WHERE id=?').bind(data.requestId).first();
+        if (prior?.target!==target) return send({error:'यह WhatsApp अनुरोध दूसरे नंबर या रसीद के लिए है। रसीद फिर खोलें।'},409);
+        return prior?.message_id?send({accepted:true,message_id:prior.message_id}):
+          send({error:'इस अनुरोध की पुष्टि बाकी है। दोबारा भेजने से पहले WhatsApp की स्थिति जाँचें।'},409);
+      }
+      let result,response;
+      try {
+        response=await fetch('https://graph.facebook.com/'+version+'/'+sender+'/messages',{
+          method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+          body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:'91'+phone,type:'template',
+            template:{name:template,language:{code:'hi'},components:[{type:'body',
+              parameters:params.map(value=>({type:'text',text:value}))}]}})
+        });
+        result=await response.json();
+      } catch {
+        return send({error:'Meta से पुष्टि नहीं मिली। दोबारा भेजने से पहले WhatsApp की स्थिति जाँचें।'},502);
+      }
+      if (!response.ok || !result.messages?.[0]?.id) {
+        if (response.status<500 && result.error) await db.prepare('DELETE FROM rent_receipt_whatsapp_requests WHERE id=?').bind(data.requestId).run();
+        const code=String(result.error?.code||'');
+        return send({error:'WhatsApp ने रसीद स्वीकार नहीं की। नंबर और स्वीकृत Hindi रसीद टेम्पलेट जाँचें।'+
+          (/^\d+$/.test(code)?' Meta कोड '+code+'।':'')},502);
+      }
+      await db.prepare('UPDATE rent_receipt_whatsapp_requests SET message_id=? WHERE id=?')
+        .bind(result.messages[0].id,data.requestId).run();
+      return send({accepted:true,message_id:result.messages[0].id});
+    }
     if (method === 'POST' && route === 'send-rent-reminder') {
       const asOf=text(data.as_of,7);
       if (!monthValid(asOf) || asOf>day().slice(0,7) || !['tenant','lease'].includes(data.kind) ||
@@ -610,7 +676,7 @@ export async function onRequest({request,env}) {
         }
       }
       if (!targetTenant || !leases.length) return send({error:'इस किरायेदार के लिए बकाया रिकॉर्ड नहीं मिला।'},404);
-      const phone=String(targetTenant.phone||'').replace(/\D/g,'');
+      const phone=tenantPhone(data.phone);
       if (!/^\d{10}$/.test(phone) || /^0{10}$/.test(phone)) return send({error:'किरायेदार का सही 10 अंकों का मोबाइल नंबर दर्ज करें।'},400);
       const duePeriods=new Map();
       const dueShops=[];
