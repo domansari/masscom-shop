@@ -183,7 +183,7 @@ async function bazaarRegister(db, method, data, query) {
       .bind(name,data.id,data.version ?? -1).run();
     if (!result.meta.changes) return send({error:'पंक्ति बदल चुकी है। पेज रीफ़्रेश करें।'},409);
   } else {
-    if (!['A','B','C','expense'].includes(data.section) || typeof data.requestId!=='string' ||
+    if (!['C','expense'].includes(data.section) || typeof data.requestId!=='string' ||
         !/^[0-9a-f-]{36}$/.test(data.requestId)) return send({error:'पंक्ति का विवरण जाँचें।'},400);
     await db.prepare(`INSERT INTO bazaar_register (section,name,amounts,request_id)
       VALUES (?,?,'[]',?) ON CONFLICT(request_id) DO NOTHING`).bind(data.section,name,data.requestId).run();

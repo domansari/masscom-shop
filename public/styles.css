@@ -243,8 +243,8 @@ main:has(> .bazaar-register) > :is(.dashboard-hero,.market-summary){
 .bazaar-register time{font:inherit}
 .bazaar-register tr[data-bazaar-section] th{font-size:.9rem;font-weight:500}
 .bazaar-register .bazaar-total :is(th,td){font-weight:700}
-.bazaar-register tr:is([data-bazaar-section="B"],[data-bazaar-section="expense"]) td:first-child,
-.bazaar-register tr[data-bazaar-subtotal="B"] :is(th,td){text-align:center}
+.bazaar-register tr:is([data-bazaar-section="B"],[data-bazaar-section="expense"]) td:first-child{text-align:center}
+.bazaar-register tr:is([data-bazaar-section="A"],[data-bazaar-section="B"],[data-bazaar-section="D"]) td:first-child{font-weight:700}
 .bazaar-register td{text-align:right}
 .bazaar-register td:last-child{text-align:center}
 .bazaar-register .bazaar-total{background:#dceee2;color:#16432c;font-weight:700}
