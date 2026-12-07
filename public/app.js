@@ -750,6 +750,7 @@ function shopBackupLink() {
   return ' <a class="button" id="bazaar-backup-tab" href="#shop-backup" title="बैकअप और रिस्टोर" aria-label="बैकअप और रिस्टोर">⚙</a>';
 }
 function shopBackupPanel() {
+  const offline=location.hostname==='localhost';
   const from=(bazaarRange??defaultBazaarRange()).from;
   const to=(bazaarRange??defaultBazaarRange()).to;
   return '<section class="panel shop-backup-panel"><div class="toolbar"><h2>बैकअप और रिस्टोर</h2>'+
@@ -761,7 +762,13 @@ function shopBackupPanel() {
     '<section class="metric"><h3>बाज़ार शीट</h3><p>'+bazaarDateLabel(from)+' – '+bazaarDateLabel(to)+'</p>'+
     '<button type="button" id="bazaar-csv">शीट का CSV</button> <button type="button" id="bazaar-template">CSV टेम्पलेट</button>'+
     ' <button type="button" id="bazaar-export">बाज़ार JSON</button> <button type="button" id="bazaar-import">CSV / JSON इम्पोर्ट</button>'+
-    '<p id="bazaar-backup-status" role="status"></p></section></div></section>';
+    '<p id="bazaar-backup-status" role="status"></p></section>'+
+    '<section class="metric"><h3>Windows ऑफलाइन</h3>'+
+    (offline?'<p>यह रजिस्टर इस PC पर सेव हो रहा है।</p><a class="button" href="https://shop.masscom.co.in/#shop-backup">ऑनलाइन Shop खोलें</a>':
+      '<p>पहली बार Windows Setup इंस्टॉल करें। पुराने रिकॉर्ड लाने के लिए पूरा PC बैकअप ऑफलाइन ऐप में रिस्टोर करें।</p>'+
+      '<a class="button" href="https://github.com/domansari/masscom-shop/actions/workflows/shop-windows.yml">Windows Setup</a> '+
+      '<a class="button" href="http://localhost:35071/#shop-backup">ऑफलाइन ऐप खोलें</a>')+
+    '</section></div></section>';
 }
 function shopBackupDialog(title,description,file,action,label) {
   modal.classList.add('shop-backup-dialog');
@@ -843,7 +850,7 @@ async function bindShopBackup() {
       return;
     }
     drive.innerHTML=connected?
-      '<button type="button" id="shop-drive-save">Drive पर बैकअप</button> <button type="button" id="shop-drive-list">Drive से रिस्टोर</button><div id="shop-drive-files"></div>':
+      '<button type="button" id="shop-drive-save">Drive पर बैकअप</button> <button type="button" id="shop-drive-list">Drive से रिस्टोर</button> <button type="button" id="shop-drive-connect">दोबारा कनेक्ट करें</button><div id="shop-drive-files"></div>':
       '<button type="button" id="shop-drive-connect">Google Drive कनेक्ट करें</button>';
     run('#shop-drive-connect',()=>shopBackupDialog('Google Drive कनेक्ट करें','Shop के बैकअप आपके Google Drive में सेव होंगे।',false,
       async ({password})=>{const result=await api('shop-backup?action=connect',{password});location.assign(result.authorize);},'कनेक्ट करें'));
@@ -871,6 +878,7 @@ async function bindShopBackup() {
 
 function render(error = '') {
   clearInterval(clock);
+  document.querySelector('#shop-local-badge').hidden=location.hostname!=='localhost';
   logout.hidden = !ledger;
   loginBrand.hidden = Boolean(ledger);
   managementNav.hidden = !ledger;

@@ -66,7 +66,7 @@ writeFileSync(join(dataRoot,'initialized'),'1');
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
   '.png':'image/png','.xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
 const csp="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-const browserOnly=new Set(['forgot-password','reset-password','whatsapp','whatsapp-tenant','whatsapp-reminder','shop-drive-callback']);
+const browserOnly=new Set(['forgot-password','reset-password','send-rent-reminder','shop-drive-callback']);
 const server=createServer(async (incoming,outgoing)=>{
   try {
     if (incoming.headers.host!=='localhost:'+port || ['cross-site','same-site'].includes(incoming.headers['sec-fetch-site'])&&incoming.method==='POST') {
