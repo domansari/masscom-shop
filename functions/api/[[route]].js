@@ -617,7 +617,8 @@ export async function onRequest({request,env}) {
       if (env.SHOP_LOCAL_MODE) return send({error:'WhatsApp भेजने के लिए ऑनलाइन Shop ऐप खोलें।'},503);
       const token=env.WHATSAPP_ACCESS_TOKEN;
       const sender=text(env.WHATSAPP_PHONE_NUMBER_ID,64);
-      const template=text(env.WHATSAPP_RECEIPT_PDF_TEMPLATE_NAME||'rent_receipt_pdf_hi',512);
+      const template=text(env.WHATSAPP_RECEIPT_DETAILS_PDF_TEMPLATE_NAME||'rent_receipt_details_pdf_hi',512);
+      const fallbackTemplate=text(env.WHATSAPP_RECEIPT_PDF_TEMPLATE_NAME||'rent_receipt_pdf_hi',512);
       const version=text(env.WHATSAPP_GRAPH_API_VERSION||'v27.0',12);
       if (typeof token!=='string' || token.length<20 || !/^\d{5,30}$/.test(sender) ||
           !/^[a-z0-9_]+$/.test(template) || !/^v\d+\.\d+$/.test(version)) {
@@ -637,7 +638,21 @@ export async function onRequest({request,env}) {
       const pdf=Uint8Array.from(atob(data.pdf),char=>char.charCodeAt(0));
       const filename='Receipt-'+String(receipt.receipt_number||receipt.id)
         .replace(/[^\p{L}\p{N}._-]+/gu,'-').slice(0,100)+'.pdf';
-      const params=[receipt.tenant,receipt.receipt_number||receipt.id]
+      const methods={Cash:'नकद',UPI:'यूपीआई','Bank Transfer':'बैंक ट्रांसफ़र',Cheque:'चेक'};
+      const monthFormat=new Intl.DateTimeFormat('hi-IN',{timeZone:'UTC',month:'long',year:'numeric'});
+      const months=[...new Set(items.map(item=>item.month))];
+      const periods=[
+        ...(months.includes('opening')?['शुरुआती बकाया']:[]),
+        ...months.filter(month=>/^\d{4}-(0[1-9]|1[0-2])$/.test(month)).sort()
+          .map(month=>monthFormat.format(new Date(month+'-01T00:00:00Z')))
+      ];
+      const shops=[...new Set(items.map(item=>item.market+' / '+item.shop))];
+      const total=items.reduce((sum,item)=>sum+Number(item.amount),0);
+      const receiptNo=receipt.receipt_number||receipt.id;
+      const params=[receipt.tenant,receiptNo,
+        receipt.paid_on.split('-').reverse().join('/'),shops.join(', '),periods.join(', '),
+        (total/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}),
+        methods[receipt.method]||receipt.method,receiptNo]
         .map(value=>String(value).replace(/\s+/g,' ').trim().slice(0,350)||'—');
       await db.prepare(`CREATE TABLE IF NOT EXISTS rent_receipt_whatsapp_requests (
         id TEXT PRIMARY KEY, target TEXT NOT NULL, message_id TEXT, created_at INTEGER NOT NULL)`).run();
@@ -665,15 +680,23 @@ export async function onRequest({request,env}) {
         await db.prepare('DELETE FROM rent_receipt_whatsapp_requests WHERE id=?').bind(data.requestId).run();
         return send({error:'WhatsApp पर PDF अपलोड नहीं हुई। फिर कोशिश करें।'},502);
       }
+      const requestMessage=(name,values)=>fetch('https://graph.facebook.com/'+version+'/'+sender+'/messages',{
+        method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+        body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:'91'+phone,type:'template',
+          template:{name,language:{code:'hi'},components:[
+            {type:'header',parameters:[{type:'document',document:{id:mediaId,filename}}]},
+            {type:'body',parameters:values.map(value=>({type:'text',text:value}))}
+          ]}})
+      });
       let result,response;
       try {
-        response=await fetch('https://graph.facebook.com/'+version+'/'+sender+'/messages',{
-          method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-          body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:'91'+phone,type:'template',
-            template:{name:template,language:{code:'hi'},components:[{type:'header',parameters:[{type:'document',document:{id:mediaId,filename}}]},{type:'body',
-              parameters:params.map(value=>({type:'text',text:value}))}]}})
-        });
+        response=await requestMessage(template,params);
         result=await response.json();
+        if (!response.ok && String(result.error?.code)==='132001' &&
+            fallbackTemplate!==template && /^[a-z0-9_]+$/.test(fallbackTemplate)) {
+          response=await requestMessage(fallbackTemplate,params.slice(0,2));
+          result=await response.json();
+        }
       } catch {
         return send({error:'Meta से पुष्टि नहीं मिली। दोबारा भेजने से पहले WhatsApp की स्थिति जाँचें।'},502);
       }
