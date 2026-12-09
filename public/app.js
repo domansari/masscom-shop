@@ -986,8 +986,8 @@ function render(error = '') {
   if (route==='cashfree-test') {
     body=toolbar('Cashfree Test Payment')+
       '<p><strong>Sandbox — वास्तविक किराया या बैंक भुगतान नहीं।</strong></p>'+
-      '<div class="toolbar"><button type="button" id="cf-test-one">₹1 टेस्ट लिंक</button> <button type="button" id="cf-test-ten">₹10 टेस्ट लिंक</button> <button type="button" id="cf-test-refresh">रिपोर्ट देखें</button></div>'+
-      '<p id="cf-test-status" role="status"></p><div id="cf-test-links"></div>';
+      '<div class="toolbar"><button type="button" id="cf-test-one">₹1 Create Order</button> <button type="button" id="cf-test-ten">₹10 Create Order</button> <button type="button" id="cf-link-one">₹1 टेस्ट लिंक</button> <button type="button" id="cf-test-refresh">रिपोर्ट देखें</button></div>'+
+      '<p id="cf-test-status" role="status"></p><div id="cf-order-session"></div><div id="cf-test-links"></div>';
   } else if (route.startsWith('deposit-return/')) {
     const id=route.slice('deposit-return/'.length);
     const l=lease(id);
@@ -1293,16 +1293,17 @@ function render(error = '') {
     : '<div class="toolbar"><a class="button" href="#dashboard">← डैशबोर्ड</a></div>';
   root.innerHTML = pageHeader+(isMarketPage ? body : '<section class="panel">'+body+'</section>');
   if(route==='cashfree-test'){
-    const status=root.querySelector('#cf-test-status'), list=root.querySelector('#cf-test-links');
+    const status=root.querySelector('#cf-test-status'), list=root.querySelector('#cf-test-links'), session=root.querySelector('#cf-order-session');
     const refresh=async()=>{try{const result=await api('cashfree-sandbox');if(!list.isConnected)return;
       list.innerHTML=table(['टेस्ट ID','राशि','स्थिति','लिंक'],result.links.map(row=>{
         let url='';try{const u=new URL(row.url);if(u.protocol==='https:'&&(/(^|\\.)cashfree\\.com$/.test(u.hostname)||/(^|\\.)cashfreelink\\.com$/.test(u.hostname)))url=u.href;}catch{}
         return [escape(row.id),money(row.amount),escape(row.status),(url?'<a target="_blank" rel="noopener noreferrer" href="'+escape(url)+'">टेस्ट भुगतान</a> ':'')+'<button type="button" data-cf-status="'+escape(row.id)+'">स्थिति जाँचें</button>'];}));
       list.querySelectorAll('[data-cf-status]').forEach(b=>b.onclick=()=>run({action:'status',id:b.dataset.cfStatus}));
       }catch(e){status.textContent=e.message;}};
-    const run=async data=>{const buttons=[...root.querySelectorAll('#cf-test-one,#cf-test-ten,#cf-test-refresh,[data-cf-status]')];buttons.forEach(b=>b.disabled=true);status.textContent='Cashfree से संपर्क…';try{const result=await api('cashfree-sandbox',data);status.textContent='टेस्ट स्थिति: '+(result.status||'OK');await refresh();}catch(e){status.textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}};
-    root.querySelector('#cf-test-one').onclick=()=>run({action:'create',amount:100});
-    root.querySelector('#cf-test-ten').onclick=()=>run({action:'create',amount:1000});
+    const run=async data=>{const buttons=[...root.querySelectorAll('#cf-test-one,#cf-test-ten,#cf-link-one,#cf-test-refresh,[data-cf-status]')];buttons.forEach(b=>b.disabled=true);status.textContent='Cashfree से संपर्क…';try{const result=await api('cashfree-sandbox',data);status.textContent='टेस्ट स्थिति: '+(result.status||'OK');if(result.payment_session_id){session.innerHTML='<p><strong>Payment Session ID</strong></p><input readonly id="cf-session-id" value="'+escape(result.payment_session_id)+'"><button type="button" id="cf-copy-session">कॉपी करें</button><p>इसे Cashfree Developer Studio के टेस्ट चेकआउट में डालें।</p>';session.querySelector('#cf-copy-session').onclick=async()=>{try{await navigator.clipboard.writeText(result.payment_session_id);status.textContent='Payment Session ID कॉपी हो गई।';}catch{session.querySelector('#cf-session-id').select();status.textContent='ID चुन ली गई है; कॉपी करें।';}};}await refresh();}catch(e){status.textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}};
+    root.querySelector('#cf-test-one').onclick=()=>run({action:'create-order',amount:100});
+    root.querySelector('#cf-test-ten').onclick=()=>run({action:'create-order',amount:1000});
+    root.querySelector('#cf-link-one').onclick=()=>run({action:'create',amount:100});
     root.querySelector('#cf-test-refresh').onclick=refresh;refresh();
   }
   if (route==='markets') bindBazaarRegister();
