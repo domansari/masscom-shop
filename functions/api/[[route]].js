@@ -1,4 +1,4 @@
-import {ensureBackupTables,ensureReceiptArtwork,ensureReceiptEditColumns,shopBackupRoute,shopDriveCallback} from '../../lib/shop-backup.js';
+import {ensureBackupTables,ensureReceiptArtwork,ensureReceiptEditColumns,ensureDepositReceiptColumns,shopBackupRoute,shopDriveCallback} from '../../lib/shop-backup.js';
 const sessionCookie = 'shop_session';
 const day = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata'}).format(new Date());
 const monthValid = value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
@@ -333,7 +333,10 @@ async function ensureZeroRent(db) {
       deposit INTEGER NOT NULL DEFAULT 0 CHECK(deposit >= 0),
       deposit_returned_on TEXT,
       deposit_receipt_number TEXT,
-      deposit_paid_on TEXT
+      deposit_paid_on TEXT,
+      deposit_method TEXT,
+      deposit_reference TEXT,
+      deposit_receipt_edited_at TEXT
     )`,
       `CREATE TABLE payments_zero_rent (
       id TEXT PRIMARY KEY,
@@ -348,7 +351,7 @@ async function ensureZeroRent(db) {
       edited_at TEXT,
       edit_revision TEXT
     )`,
-      `INSERT INTO leases_zero_rent SELECT id,shop_id,tenant,phone,rent,start_month,end_month,tenant_id,opening,deposit,deposit_returned_on,deposit_receipt_number,deposit_paid_on FROM leases`,
+      `INSERT INTO leases_zero_rent SELECT id,shop_id,tenant,phone,rent,start_month,end_month,tenant_id,opening,deposit,deposit_returned_on,deposit_receipt_number,deposit_paid_on,deposit_method,deposit_reference,deposit_receipt_edited_at FROM leases`,
       `INSERT INTO payments_zero_rent SELECT id,lease_id,month,amount,method,paid_on,transaction_id,receipt_group,receipt_number,edited_at,edit_revision FROM payments ORDER BY rowid`,
       `DROP TABLE payments`,
       `DROP TABLE leases`,
@@ -538,6 +541,31 @@ export async function onRequest({request,env}) {
     if (!id || !await db.prepare('SELECT id FROM sessions WHERE id=? AND expires>?').bind(id,Date.now()).first()) {
       return send({error:'कृपया लॉगिन करें।'},401);
     }
+    if (['ledger','save-deposit-receipt','send-deposit-receipt','edit-allocation','edit-deposit','leases'].includes(route)) await ensureDepositReceiptColumns(db);
+    if (method==='POST' && route==='save-deposit-receipt') {
+      const receiptNo=text(data.receipt_number,120), reference=text(data.reference,120), paymentMethod=data.method;
+      const amount=data.deposit, paidOn=data.paid_on, leaseId=text(data.id,120);
+      if (!receiptNo || !validAmount(amount) || !dateValid(paidOn) || paidOn>day() ||
+          !['Cash','UPI','Bank Transfer','Cheque'].includes(paymentMethod) || (paymentMethod!=='Cash' && !reference))
+        return send({error:'रसीद नंबर, राशि, तारीख, भुगतान माध्यम और आवश्यक रेफरेंस सही दर्ज करें।'},400);
+      const existing=await db.prepare('SELECT * FROM leases WHERE id=?').bind(leaseId).first();
+      if (!existing) return send({error:'आवंटन नहीं मिला।'},404);
+      if ((existing.deposit_returned_on || existing.end_month || (existing.deposit>0&&!existing.deposit_method)) && amount!==existing.deposit)
+        return send({error:'बंद या वापस की गई सुरक्षा राशि की रकम नहीं बदली जा सकती।'},409);
+      if (String(data.revision||'')!==String(existing.deposit_receipt_edited_at||'') || data.previous_deposit!==existing.deposit)
+        return send({error:'रिकॉर्ड बदल गया है। दोबारा खोलें।'},409);
+      const result=await db.prepare(`UPDATE leases SET deposit=?,deposit_receipt_number=?,deposit_paid_on=?,
+        deposit_method=?,deposit_reference=?,deposit_receipt_edited_at=?
+        WHERE id=? AND deposit=? AND COALESCE(deposit_receipt_number,'')=?
+        AND COALESCE(deposit_receipt_edited_at,'')=?
+        AND (deposit_returned_on IS NULL OR deposit=?)
+        AND (end_month IS NULL OR deposit=?)
+        AND NOT EXISTS (SELECT 1 FROM leases other WHERE other.id<>leases.id AND other.deposit_receipt_number=? COLLATE NOCASE)`)
+        .bind(amount,receiptNo,paidOn,paymentMethod,paymentMethod==='Cash'?null:reference,new Date().toISOString(),leaseId,
+          existing.deposit,existing.deposit_receipt_number||'',existing.deposit_receipt_edited_at||'',amount,amount,receiptNo).run();
+      if (!result.meta.changes) return send({error:'रसीद नंबर पहले से मौजूद है या रिकॉर्ड बदल गया है। दोबारा खोलें।'},409);
+      return send({ok:true,id:leaseId});
+    }
     if (route==='rent-receipt-artwork') {
       await ensureReceiptArtwork(db);
       if (method==='GET') {
@@ -609,7 +637,8 @@ export async function onRequest({request,env}) {
       if (failure) return failure;
       return send({ok:true});
     }
-    if (method === 'POST' && route === 'send-rent-receipt') {
+    if (method === 'POST' && ['send-rent-receipt','send-deposit-receipt'].includes(route)) {
+      const isDeposit=route==='send-deposit-receipt';
       const phone=tenantPhone(data.phone);
       if (!/^[1-9]\d{9}$/.test(phone)) return send({error:'प्राप्तकर्ता का सही 10 अंकों का नंबर पुष्टि करें।'},400);
       if (typeof data.id!=='string' || !/^[\w-]{1,120}$/.test(data.id) ||
@@ -619,14 +648,20 @@ export async function onRequest({request,env}) {
       if (env.SHOP_LOCAL_MODE) return send({error:'WhatsApp भेजने के लिए ऑनलाइन Shop ऐप खोलें।'},503);
       const token=env.WHATSAPP_ACCESS_TOKEN;
       const sender=text(env.WHATSAPP_PHONE_NUMBER_ID,64);
-      const template=text(env.WHATSAPP_RECEIPT_DETAILS_PDF_TEMPLATE_NAME||'rent_receipt_details_pdf_hi',512);
-      const fallbackTemplate=text(env.WHATSAPP_RECEIPT_PDF_TEMPLATE_NAME||'rent_receipt_pdf_hi',512);
+      const template=text(isDeposit?(env.WHATSAPP_DEPOSIT_RECEIPT_PDF_TEMPLATE_NAME||'security_deposit_receipt_pdf_hi'):(env.WHATSAPP_RECEIPT_DETAILS_PDF_TEMPLATE_NAME||'rent_receipt_details_pdf_hi'),512);
+      const fallbackTemplate=isDeposit?template:text(env.WHATSAPP_RECEIPT_PDF_TEMPLATE_NAME||'rent_receipt_pdf_hi',512);
       const version=text(env.WHATSAPP_GRAPH_API_VERSION||'v27.0',12);
       if (typeof token!=='string' || token.length<20 || !/^\d{5,30}$/.test(sender) ||
           !/^[a-z0-9_]+$/.test(template) || !/^v\d+\.\d+$/.test(version)) {
         return send({error:'WhatsApp रसीद सेवा की सेटिंग अभी बाकी है।'},503);
       }
-      const {results:items}=await db.prepare(`SELECT p.id,p.month,p.amount,p.paid_on,p.method,p.receipt_number,
+      const {results:items}=isDeposit?await db.prepare(`SELECT l.id,'deposit' AS month,l.deposit AS amount,
+        l.deposit_paid_on AS paid_on,l.deposit_method AS method,l.deposit_receipt_number AS receipt_number,l.deposit_reference AS reference,
+        COALESCE(t.name,l.tenant) AS tenant,s.code AS shop,COALESCE(m.name,'बिना मार्केट') AS market
+        FROM leases l JOIN shops s ON s.id=l.shop_id LEFT JOIN tenants t ON t.id=l.tenant_id
+        LEFT JOIN markets m ON m.id=s.market_id WHERE l.id=? AND l.deposit>0 AND l.deposit_method IS NOT NULL
+        AND l.deposit_receipt_number IS NOT NULL AND l.deposit_paid_on IS NOT NULL`).bind(data.id).all():
+        await db.prepare(`SELECT p.id,p.month,p.amount,p.paid_on,p.method,p.receipt_number,
         COALESCE(t.name,l.tenant) AS tenant, s.code AS shop, COALESCE(m.name,'बिना मार्केट') AS market
         FROM payments p JOIN leases l ON l.id=p.lease_id JOIN shops s ON s.id=l.shop_id
         LEFT JOIN tenants t ON t.id=l.tenant_id LEFT JOIN markets m ON m.id=s.market_id
@@ -638,7 +673,7 @@ export async function onRequest({request,env}) {
         return send({error:'सही रसीद PDF जोड़ें।'},400);
       }
       const pdf=Uint8Array.from(atob(data.pdf),char=>char.charCodeAt(0));
-      const filename='Receipt-'+String(receipt.receipt_number||receipt.id)
+      const filename=(isDeposit?'Security-Deposit-Receipt-':'Receipt-')+String(receipt.receipt_number||receipt.id)
         .replace(/[^\p{L}\p{N}._-]+/gu,'-').slice(0,100)+'.pdf';
       const methods={Cash:'नकद',UPI:'यूपीआई','Bank Transfer':'बैंक ट्रांसफ़र',Cheque:'चेक'};
       const monthFormat=new Intl.DateTimeFormat('hi-IN',{timeZone:'UTC',month:'long',year:'numeric'});
@@ -652,9 +687,9 @@ export async function onRequest({request,env}) {
       const total=items.reduce((sum,item)=>sum+Number(item.amount),0);
       const receiptNo=receipt.receipt_number||receipt.id;
       const params=[receipt.tenant,receiptNo,
-        receipt.paid_on.split('-').reverse().join('/'),shops.join(', '),periods.join(', '),
+        receipt.paid_on.split('-').reverse().join('/'),shops.join(', '),isDeposit?'सुरक्षा राशि':periods.join(', '),
         (total/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}),
-        methods[receipt.method]||receipt.method,receiptNo]
+        methods[receipt.method]||receipt.method,isDeposit?(receipt.reference||'—'):receiptNo]
         .map(value=>String(value).replace(/\s+/g,' ').trim().slice(0,350)||'—');
       await db.prepare(`CREATE TABLE IF NOT EXISTS rent_receipt_whatsapp_requests (
         id TEXT PRIMARY KEY, target TEXT NOT NULL, message_id TEXT, created_at INTEGER NOT NULL)`).run();
@@ -1019,7 +1054,7 @@ export async function onRequest({request,env}) {
         : null;
       if (rent===0) await ensureZeroRent(db);
       const result = await db.prepare(`UPDATE leases SET shop_id=?, rent=?, opening=?, deposit=?, deposit_receipt_number=?, deposit_paid_on=?
-        WHERE id=? AND end_month IS NULL AND (deposit_returned_on IS NULL OR deposit=?)
+        WHERE id=? AND end_month IS NULL AND (deposit_returned_on IS NULL OR deposit=?) AND (deposit_method IS NULL OR deposit=?)
           AND (shop_id=? OR (EXISTS (SELECT 1 FROM shops WHERE id=? AND is_blocked=0
             AND NOT EXISTS (SELECT 1 FROM archived_markets WHERE market_id=shops.market_id))
             AND NOT EXISTS (SELECT 1 FROM archived_shops WHERE shop_id=?)
@@ -1030,7 +1065,7 @@ export async function onRequest({request,env}) {
           AND NOT EXISTS (
             SELECT 1 FROM payments WHERE lease_id=leases.id GROUP BY month
             HAVING SUM(amount)>CASE WHEN month='opening' THEN ? ELSE ? END
-          )`).bind(shopId,rent,opening,deposit,depositReceiptNumber,depositPaidOn,text(data.id),deposit,shopId,shopId,shopId,shopId,opening,rent).run();
+          )`).bind(shopId,rent,opening,deposit,depositReceiptNumber,depositPaidOn,text(data.id),deposit,deposit,shopId,shopId,shopId,shopId,opening,rent).run();
       if (!result.meta.changes) return send({error:'आवंटन बंद है, दुकान उपलब्ध नहीं है, राशि दर्ज भुगतान से कम है या सुरक्षा राशि पहले ही लौटाई जा चुकी है।'},409);
       return send({ok:true});
     }
@@ -1079,7 +1114,7 @@ export async function onRequest({request,env}) {
       const result = await db.prepare(`UPDATE leases SET deposit=?,
         deposit_receipt_number=CASE WHEN ?>0 AND deposit_receipt_number IS NULL THEN ? ELSE deposit_receipt_number END,
         deposit_paid_on=CASE WHEN ?>0 AND deposit_paid_on IS NULL THEN ? ELSE deposit_paid_on END
-        WHERE id=? AND deposit_returned_on IS NULL AND end_month IS NULL`)
+        WHERE id=? AND deposit_returned_on IS NULL AND end_month IS NULL AND deposit_method IS NULL`)
         .bind(amount,amount,'SD-'+crypto.randomUUID().toUpperCase(),amount,day(),data.id).run();
       if (!result.meta.changes) return send({error:'यह जमा रिकॉर्ड संशोधित नहीं हो सका। वापसी हो चुकी हो तो बदलाव नहीं किया जा सकता।'},409);
       return send({ok:true});

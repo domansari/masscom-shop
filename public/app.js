@@ -63,6 +63,7 @@ const rentShopFilter = {market:'',shopId:''};
 const tenancyShopFilter = {market:'',shopId:''};
 const depositShopFilter = {market:'',shopId:''};
 const depositReturnPasswords = new Map();
+const depositReceiptActions=l=>action('deposit-receipt',l.id,l.deposit_method?'रसीद सुधारें':l.deposit>0?'रसीद नंबर जोड़ें':'सुरक्षा राशि जमा करें','edit')+(l.deposit_method&&l.deposit>0?' '+action('print-deposit',l.id,'रसीद देखें','details'):'');
 const activeMarkets = () => ledger.markets.filter(m=>!m.is_archived);
 const activeShops = () => ledger.shops.filter(s=>!s.is_archived);
 const shop = id => ledger.shops.find(s=>s.id===id);
@@ -989,13 +990,13 @@ function render(error = '') {
     else if (!depositReturnPasswords.has(id)) body='<a class="button" href="#tenants/deposits">← सुरक्षा राशि सूची</a><h2>वापसी की अनुमति</h2><form id="deposit-return-auth" data-id="'+escape(id)+'"><label>एडमिनिस्ट्रेटिव पासवर्ड<input type="password" name="password" minlength="8" maxlength="20" required autocomplete="current-password"></label><p class="error" role="alert"></p><button class="primary">पासवर्ड जाँचें</button></form>';
     else body='<a class="button" href="#tenants/deposits">← सुरक्षा राशि सूची</a><h2>सुरक्षा राशि वापसी दर्ज करें</h2><p>'+escape(tenantFor(l)?.name||l.tenant)+' · '+escape(shopLabel(shop(l.shop_id)))+' · '+money(l.deposit)+'</p>'+action('print-return-form',id,'वापसी रसीद प्रिंट करें')+'<form id="deposit-return-form" data-id="'+escape(id)+'"><label>वापसी की तारीख<input type="date" name="returned_on" value="'+ledger.today+'" max="'+ledger.today+'" required></label><label>वापसी का विवरण<textarea name="description" maxlength="1000" rows="4" required placeholder="वापसी और किरायेदार की सहमति का विवरण"></textarea></label><label>हस्ताक्षरित रसीद संलग्न करें<input type="file" name="attachment" accept="image/jpeg,image/png,image/webp,application/pdf" required></label><p class="field-help">रसीद JPG, PNG, WebP या PDF हो सकती है। छोटी फ़ाइल चुनें, अधिकतम 180 KB।</p><p class="error" role="alert"></p><button class="primary">वापसी सेव करें</button></form>';
   } else if (route === 'deposits') {
-    const records=ledger.leases.filter(l=>l.deposit>0).map(l=>({l,t:tenantFor(l),s:shop(l.shop_id),r:ledger.deposit_returns?.find(item=>item.lease_id===l.id)}))
+    const records=ledger.leases.filter(l=>l.deposit>0||!l.end_month).map(l=>({l,t:tenantFor(l),s:shop(l.shop_id),r:ledger.deposit_returns?.find(item=>item.lease_id===l.id)}))
       .sort((a,b)=>compareShops(a.s,b.s));
     const held=records.filter(({l})=>!l.deposit_returned_on).reduce((sum,{l})=>sum+l.deposit,0);
     body=toolbar('सुरक्षा राशि')+table(['किरायेदार','मार्केट','दुकान संख्या','जमा सुरक्षा राशि','स्थिति',''],records.map(({l,t,s,r})=>[
       escape(t?.name||l.tenant),escape(marketOf(s)?.name||'बिना मार्केट'),escape(s?shopNumber(s):'—'),money(l.deposit),
-      l.deposit_returned_on?'वापस · '+showDate(l.deposit_returned_on):'जमा',
-      action('deposit-details',l.id,'विवरण देखें','details')+' '+(!l.deposit_returned_on?action('edit-deposit',l.id,'सुधारें','edit')+' '+action('return-deposit',l.id,'वापस करें','pay'):'')
+      l.deposit_returned_on?'वापस · '+showDate(l.deposit_returned_on):l.deposit>0?'जमा':'जमा नहीं',
+      action('deposit-details',l.id,'विवरण देखें','details')+' '+depositReceiptActions(l)+' '+(!l.deposit_returned_on&&l.deposit>0?action('return-deposit',l.id,'वापस करें','pay'):'')
     ]))+'<h2>कुल सुरक्षा राशि · '+money(records.reduce((sum,{l})=>sum+l.deposit,0))+'</h2><p>वापसी बाकी · '+money(held)+'</p>';
   } else if (route.startsWith('tenant/')) {
     const [tenantId, source] = route.slice(7).split('/');
@@ -1019,7 +1020,7 @@ function render(error = '') {
           escape(shopLabel(shop(l.shop_id))),money(l.deposit),
           l.deposit_returned_on ? showDate(l.deposit_returned_on) : l.deposit ? 'वापसी बाकी' : '—',
           l.end_month ? showMonth(l.end_month)+' तक' : 'जारी',
-          l.deposit>0 && l.deposit_receipt_number ? action('print-deposit',l.id,'रसीद प्रिंट करें') : '—',
+          (l.deposit>0&&l.deposit_receipt_number?escape(l.deposit_receipt_number)+' ':'')+(!l.end_month||l.deposit>0?depositReceiptActions(l):'—'),
           l.end_month ? '' : l.deposit && !l.deposit_returned_on
             ? action('return-deposit',l.id,'सुरक्षा राशि वापस करें') : action('end',l.id,'समाप्त करें')
         ]));
@@ -1155,7 +1156,7 @@ function render(error = '') {
       escape(shopLabel(shop(l.shop_id))),escape(tenantFor(l)?.name ?? l.tenant),escape(tenantFor(l)?.phone ?? l.phone),money(l.rent),showMonth(l.start_month),
       l.end_month ? showMonth(l.end_month) : 'जारी',tenancyPayments(receiptsByLease.get(l.id) || []),'<a class="button action-details" href="#tenant/'+escape(l.tenant_id)+'">किरायेदार विवरण</a>'
     ]));
-    const depositLeases=shopFilterLeases(ledger.leases.filter(l=>l.deposit>0),depositShopFilter);
+    const depositLeases=shopFilterLeases(ledger.leases.filter(l=>l.deposit>0||!l.end_month),depositShopFilter);
     const depositRecords=depositLeases.filter(l=>!depositShopFilter.shopId || l.shop_id===depositShopFilter.shopId)
       .map(l=>({l,t:tenantFor(l),s:shop(l.shop_id)}))
       .sort((a,b)=>compareShops(a.s,b.s));
@@ -1163,8 +1164,8 @@ function render(error = '') {
     const depositControls='<div class="shop-filter-row">'+shopFilterControls('deposit',depositShopFilter,depositLeases)+'</div>';
     const depositContent=toolbar('सुरक्षा राशि',depositControls)+table(['किरायेदार','मार्केट','दुकान संख्या','जमा सुरक्षा राशि','स्थिति',''],depositRecords.map(({l,t,s})=>[
       escape(t?.name||l.tenant),escape(marketOf(s)?.name||'बिना मार्केट'),escape(s?shopNumber(s):'—'),money(l.deposit),
-      l.deposit_returned_on?'वापस · '+showDate(l.deposit_returned_on):'जमा',
-      action('deposit-details',l.id,'विवरण देखें','details')+' '+(!l.deposit_returned_on?action('edit-deposit',l.id,'सुधारें','edit')+' '+action('return-deposit',l.id,'वापस करें','pay'):'')
+      l.deposit_returned_on?'वापस · '+showDate(l.deposit_returned_on):l.deposit>0?'जमा':'जमा नहीं',
+      action('deposit-details',l.id,'विवरण देखें','details')+' '+depositReceiptActions(l)+' '+(!l.deposit_returned_on&&l.deposit>0?action('return-deposit',l.id,'वापस करें','pay'):'')
     ]))+'<h2>कुल सुरक्षा राशि · '+money(depositRecords.reduce((sum,{l})=>sum+l.deposit,0))+'</h2><p>वापसी बाकी · '+money(heldDeposits)+'</p>';
     body = '<nav class="tenant-tabs" aria-label="किरायेदार पेज">'+
       '<button type="button" class="tenant-tab" data-tenant-tab="tenants" aria-pressed="'+(tenantTab==='tenants')+'">किरायेदार</button>'+
@@ -1435,6 +1436,26 @@ root.addEventListener('click',async event=>{
     if (rows.length) sendRentReminderBatch(rows,tenantDueMonth);
     return;
   }
+  if (name==='deposit-receipt') {
+    const l=lease(id);
+    if(!l||(!l.deposit&&(l.end_month||l.deposit_returned_on)))return;
+    const old=l.deposit>0&&!l.deposit_method;
+    const locked=old||Boolean(l.deposit_returned_on||l.end_month);
+    dialog(old?'पुरानी सुरक्षा राशि की रसीद जोड़ें':l.deposit_method?'सुरक्षा राशि रसीद सुधारें':'सुरक्षा राशि जमा करें',
+      '<p>'+escape(tenantFor(l)?.name||l.tenant)+' · '+escape(shopLabel(shop(l.shop_id)))+'</p>'+
+      (old?'<p>पहले से जमा राशि दोबारा नहीं जोड़ी जाएगी।</p>':'')+
+      '<label>रसीद नंबर<input name="receipt_number" maxlength="120" required value="'+escape(l.deposit_receipt_number&&!/^SD-[a-f0-9-]{36}$/i.test(l.deposit_receipt_number)?l.deposit_receipt_number:'')+'"></label>'+
+      '<label>जमा तारीख<input type="date" name="paid_on" max="'+ledger.today+'" required value="'+escape(l.deposit_paid_on||(!old?ledger.today:''))+'"></label>'+
+      '<label>सुरक्षा राशि (₹)<input type="number" name="deposit" min=".01" step=".01" required '+(locked?'readonly ':'')+'value="'+(l.deposit/100||'')+'"></label>'+
+      '<label>भुगतान माध्यम<select name="method" required><option value="">चुनें</option>'+
+      Object.entries(methods).map(([key,label])=>'<option value="'+escape(key)+'"'+(key===l.deposit_method?' selected':'')+'>'+escape(label)+'</option>').join('')+'</select></label>'+
+      '<label>भुगतान रेफरेंस<input name="reference" maxlength="120" value="'+escape(l.deposit_reference||'')+'"></label>',
+      'save-deposit-receipt',d=>({id,receipt_number:d.receipt_number,paid_on:d.paid_on,deposit:minor(d.deposit),method:d.method,reference:d.reference,previous_deposit:l.deposit,revision:l.deposit_receipt_edited_at||''}),'सेव करें',()=>openRentReceipt(id,false,true));
+    const method=modal.querySelector('[name=method]'),ref=modal.querySelector('[name=reference]');
+    const sync=()=>{ref.required=!!method.value&&method.value!=='Cash';ref.disabled=method.value==='Cash';};
+    method.onchange=sync;sync();
+    return;
+  }
   if (name==='deposit-details') {
     const l=lease(id), info=ledger.deposit_returns?.find(item=>item.lease_id===id);
     if (!l) return;
@@ -1553,6 +1574,7 @@ root.addEventListener('click',async event=>{
     const populate = ()=>{
       const allocation = lease(picker.value);
       for (const field of ['rent','opening','deposit']) form.elements.namedItem(field).value=allocation[field]/100;
+      form.elements.namedItem('deposit').readOnly=Boolean(allocation.deposit_method||allocation.deposit_returned_on);
       const availableShops = activeShops().filter(s=>(!s.is_blocked || s.id===allocation.shop_id) && !ledger.leases.some(other=>
         other.id!==allocation.id && other.shop_id===s.id &&
         (!other.end_month || other.end_month>=allocation.start_month)));
@@ -1565,6 +1587,7 @@ root.addEventListener('click',async event=>{
     populate();
   }
   if (name==='lease') {
+    let allocationTenant;
     const options=activeShops().filter(s=>!s.is_blocked && !ledger.leases.some(l=>l.shop_id===s.id&&!l.end_month));
     const tenantOptions = tenants=>'<option value="">किरायेदार चुनें</option>'+
       tenants.map(t=>'<option value="'+escape(t.id)+'">'+escape(t.name+(t.phone?' · '+formatMobile(t.phone):''))+'</option>').join('');
@@ -1585,8 +1608,9 @@ root.addEventListener('click',async event=>{
       'leases',d=>{
       const shop_ids = Object.keys(d).filter(key=>key.startsWith('shop_')).map(key=>key.slice(5));
       if (!shop_ids.length) throw new Error('कम से कम एक दुकान चुनें।');
+      allocationTenant=d.tenant_id;
       return {shop_ids,tenant_id:d.tenant_id,start_month:d.start_month,rent:minor(d.rent),opening:minor(d.opening),deposit:minor(d.deposit)};
-    });
+    },'सेव करें',()=>{if(allocationTenant)location.hash='tenant/'+encodeURIComponent(allocationTenant);});
     const tenantMarket = modal.querySelector('[name="tenant_market"]');
     const tenantSelect = modal.querySelector('[name="tenant_id"]');
     if (id) tenantSelect.value=id;
@@ -1631,18 +1655,7 @@ root.addEventListener('click',async event=>{
       '<h2>सभी किरायेदारों का कुल बकाया · '+money(total)+'</h2></article>';
     window.print();
   }
-  if (name==='print-deposit') {
-    const l=lease(id);
-    if (!l || !l.deposit_receipt_number || l.deposit<=0) return;
-    const tenant=tenantFor(l);
-    document.querySelector('#print').innerHTML='<h1>सुरक्षा राशि की रसीद</h1><p>मासकॉम इन्फोटेक सॉल्यूशंस</p>'+
-      '<p>रसीद नंबर '+escape(l.deposit_receipt_number)+'</p><hr>'+
-      '<p>किरायेदार · '+escape(tenant?.name || l.tenant)+'</p>'+
-      '<p>दुकान · '+escape(shopLabel(shop(l.shop_id)))+'</p>'+
-      '<p>जमा तारीख · '+(l.deposit_paid_on?showDate(l.deposit_paid_on):'पुराने रिकॉर्ड में तारीख उपलब्ध नहीं')+'</p>'+
-      '<h2>सुरक्षा राशि · '+money(l.deposit)+'</h2><p>अधिकृत हस्ताक्षर ____________________</p>';
-    window.print();
-  }
+  if (name==='print-deposit') openRentReceipt(id,false,true);
   if (name==='edit-receipt') openReceiptEditor(id);
   if (name==='print') openRentReceipt(id);
 });
@@ -1764,12 +1777,13 @@ function openReceiptEditor(id) {
 function rentReceiptMarkup(receipt) {
   const rental=lease(receipt.lease_id);
   const renter=tenantFor(rental);
+  const isDeposit=receipt.isDeposit===true;
   const calendarMonths=[...new Set(receipt.items.map(item=>item.month))].filter(month=>/^\d{4}-\d{2}$/.test(month)).sort();
-  const periods=[
+  const periods=isDeposit?'सुरक्षा राशि':[
     ...(receipt.items.some(item=>item.month==='opening')?['शुरुआती बकाया']:[]),
     ...calendarMonths.map(month=>paymentPeriod({month}))
   ].join(', ');
-  const monthCount='कुल माह '+calendarMonths.length;
+  const monthCount=isDeposit?'सुरक्षा राशि': 'कुल माह '+calendarMonths.length;
   const shops=[...new Set(receipt.items.map(item=>shopLabel(shop(lease(item.lease_id).shop_id))))].join(', ');
   const displayId=receipt.receipt_number||receipt.id;
   const editedAt=Date.parse(receipt.edited_at);
@@ -1779,7 +1793,7 @@ function rentReceiptMarkup(receipt) {
   const date=String(receipt.paid_on).slice(0,10).split('-').reverse().join('/');
   const amount=Number(receipt.amount/100).toLocaleString('en-IN',{minimumFractionDigits:receipt.amount%100?2:0,maximumFractionDigits:2})+'/-';
   const amountValue='<strong class="receipt-value-amount" style="--amount-length:'+amount.length+'"><span>'+amount+'</span></strong>';
-  if (ledger.receipt_artwork) {
+  if (ledger.receipt_artwork && !isDeposit) {
     const artwork='<img src="/api/rent-receipt-artwork" width="1343" height="784" alt="किराया रसीद का मूल फॉर्म">';
     return '<article class="rent-receipt-paper rent-receipt-signed">'+
       '<div class="rent-receipt-overlay receipt-art-top">'+artwork+
@@ -1792,16 +1806,16 @@ function rentReceiptMarkup(receipt) {
       '<div class="rent-receipt-overlay receipt-art-bottom">'+artwork+amountValue+'</div>'+edited+'</article>';
   }
   return '<article class="rent-receipt-paper"><div class="rent-receipt-heading">'+
-    '<img src="/dashboard-logo.png" alt="लोगो" width="145" height="104"><h2>Receipt</h2></div>'+
+    '<img src="/dashboard-logo.png" alt="लोगो" width="145" height="104"><h2>'+(isDeposit?'Security Deposit Receipt':'Receipt')+'</h2></div>'+
     '<div class="rent-receipt-reference"><p>नं <strong class="receipt-value-number">'+escape(displayId)+'</strong></p>'+
     '<p>दिनांक <strong>'+escape(date)+'</strong></p></div>'+
     '<div class="rent-receipt-formline"><b>श्री</b><strong>'+escape(renter?.name||rental.tenant)+'</strong><b>से</b></div>'+
-    '<div class="rent-receipt-formline rent-receipt-period"><b>माह</b><strong>'+escape(periods)+'</strong>'+
+    '<div class="rent-receipt-formline rent-receipt-period"><b>'+(isDeposit?'प्रकार':'माह')+'</b><strong>'+escape(periods)+'</strong>'+
     '<b>दुकान संख्या</b><strong>'+escape(shops)+'</strong></div>'+
-    '<small class="receipt-month-count">'+monthCount+'</small>'+
-    '<p class="rent-receipt-statement">का किराया प्राप्त किया ।</p>'+
+    (isDeposit?'':'<small class="receipt-month-count">'+monthCount+'</small>')+
+    '<p class="rent-receipt-statement">'+(isDeposit?'की सुरक्षा राशि प्राप्त की ।':'का किराया प्राप्त किया ।')+'</p>'+
     '<p class="rent-receipt-method">'+escape(methods[receipt.method]||receipt.method)+
-    (receipt.transaction_id?' · UPI संदर्भ '+escape(receipt.transaction_id):'')+'</p>'+
+    (receipt.transaction_id?' · '+(isDeposit?'संदर्भ':'UPI संदर्भ')+' '+escape(receipt.transaction_id):'')+'</p>'+
     '<footer><div class="rent-receipt-amount"><span>₹</span>'+amountValue+'</div>'+
     '<div class="rent-receipt-signature"><span aria-hidden="true"></span><b>हस्ताक्षर प्राप्तकर्ता</b></div>'+
     '<div class="rent-receipt-signature"><small>हस्ताक्षर</small><span aria-hidden="true"></span><b>अब्दुल मालिक अंसारी</b></div></footer>'+edited+'</article>';
@@ -2026,8 +2040,9 @@ async function rentReceiptPdfPayload(markup) {
     reader.readAsDataURL(pdf);
   });
 }
-function openRentReceipt(id,confirmOnSave=false) {
-  const receipt=receiptRows().find(item=>item.id===id);
+function openRentReceipt(id,confirmOnSave=false,isDeposit=false) {
+  const l=isDeposit?lease(id):null;
+  const receipt=isDeposit?(l?.deposit_method&&l.deposit>0?{id,lease_id:id,receipt_number:l.deposit_receipt_number,paid_on:l.deposit_paid_on,amount:l.deposit,method:l.deposit_method,transaction_id:l.deposit_reference,edited_at:l.deposit_receipt_edited_at,isDeposit:true,items:[{lease_id:id,month:'deposit'}]}:null):receiptRows().find(item=>item.id===id);
   if (!receipt) {window.alert('रसीद नहीं मिली। किराये की रसीदें फिर से खोलें।');return;}
   const rental=lease(receipt.lease_id);
   const renter=tenantFor(rental);
@@ -2054,7 +2069,7 @@ function openRentReceipt(id,confirmOnSave=false) {
       } finally {button.disabled=false;}
     };
     modal.querySelector('[data-receipt-download]').onclick=async ({currentTarget:button})=>{
-      const filename=('रसीद '+(receipt.receipt_number||receipt.id)+' - '+(renter?.name||rental.tenant))
+      const filename=((isDeposit?'सुरक्षा राशि रसीद ':'रसीद ')+(receipt.receipt_number||receipt.id)+' - '+(renter?.name||rental.tenant))
         .replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').slice(0,170)+'.pdf';
       button.disabled=true;
       try {saveRentReceiptPdf(await createRentReceiptPdf(modal.querySelector('.rent-receipt-paper')),filename);}
@@ -2065,13 +2080,13 @@ function openRentReceipt(id,confirmOnSave=false) {
     if (!modal.open) modal.showModal();
   };
   const confirm=()=>confirmShopWhatsApp({
-    description:'किराया रसीद '+(receipt.receipt_number||receipt.id)+' · '+(renter?.name||rental.tenant)+' · '+money(receipt.amount),
+    description:(isDeposit?'सुरक्षा राशि रसीद ':'किराया रसीद ')+(receipt.receipt_number||receipt.id)+' · '+(renter?.name||rental.tenant)+' · '+money(receipt.amount),
     phone:renter?.phone||rental.phone,
     send:async phone=>{
       let pdf;
       try {pdf=await rentReceiptPdfPayload(markup);}
       catch {throw new Error('WhatsApp के लिए रसीद PDF तैयार नहीं हुई। फिर कोशिश करें।');}
-      return api('send-rent-receipt',{id,phone,requestId,pdf});
+      return api(isDeposit?'send-deposit-receipt':'send-rent-receipt',{id,phone,requestId,pdf});
     },
     done:result=>{
       requestId=crypto.randomUUID();
