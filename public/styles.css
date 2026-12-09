@@ -403,6 +403,11 @@ dialog:has(.rent-receipt-preview){width:min(780px,calc(100% - 24px));max-height:
   font-style:italic;font-weight:700;font-size:clamp(1.5rem,5.5vw,3.1rem);line-height:1
 }
 .rent-receipt-paper p{margin:0;color:inherit}
+.rent-receipt-paper .receipt-edited{padding:.35em .8em;text-align:center;font-size:.8em}
+dialog:has(#receipt-edit-items){width:min(700px,calc(100% - 24px));max-height:90vh}
+.receipt-edit-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(5rem,.5fr) auto;align-items:end;gap:8px;margin-bottom:8px}
+.receipt-edit-line label{min-width:0;margin:0}
+@media(max-width:590px){.receipt-edit-line{grid-template-columns:repeat(2,minmax(0,1fr));padding-bottom:8px;border-bottom:1px solid #fff2}}
 .rent-receipt-reference{display:grid;grid-template-columns:2fr 1fr;gap:10px;font-weight:700}
 .rent-receipt-reference strong{padding-inline-start:5px;overflow-wrap:anywhere}
 .rent-receipt-formline{display:flex;gap:5px;align-items:baseline;margin-top:clamp(9px,3vw,24px)}

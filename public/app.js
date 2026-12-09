@@ -201,19 +201,20 @@ function receiptRows() {
     ...items.find(p=>p.id===key),items,amount:items.reduce((sum,p)=>sum+p.amount,0)
   }));
 }
-function payablePeriods(l) {
+function payablePeriods(l,payments=ledger.payments,lastPaidMonth='') {
   const current = ledger.today.slice(0,7);
   const available = new Map();
   if (l.opening) available.set('opening',l.opening);
   const date = new Date(l.start_month+'-01T00:00:00Z');
   const limit = new Date(Math.max(date.getTime(),Date.parse(current+'-01')));
   limit.setUTCMonth(limit.getUTCMonth()+12);
-  const last = [limit.toISOString().slice(0,7),l.end_month || '9999-12'].sort()[0];
+  const horizon = limit.toISOString().slice(0,7);
+  const last = [lastPaidMonth>horizon?lastPaidMonth:horizon,l.end_month || '9999-12'].sort()[0];
   for (let period=l.start_month;period<=last;period=date.toISOString().slice(0,7)) {
     available.set(period,l.rent);
     date.setUTCMonth(date.getUTCMonth()+1);
   }
-  for (const p of ledger.payments) {
+  for (const p of payments) {
     if (p.lease_id===l.id && available.has(p.month)) available.set(p.month,available.get(p.month)-p.amount);
   }
   return [...available].filter(([,balance])=>balance>0);
@@ -1622,33 +1623,124 @@ root.addEventListener('click',async event=>{
       '<h2>सुरक्षा राशि · '+money(l.deposit)+'</h2><p>अधिकृत हस्ताक्षर ____________________</p>';
     window.print();
   }
-  if (name==='edit-receipt') {
-    const receipt = receiptRows().find(p=>p.id===id);
-    if (!receipt) return;
-    const fields = receipt.items.map((item,index)=>
-      '<label>'+escape(shopLabel(shop(lease(item.lease_id).shop_id)))+' · '+paymentPeriod(item)+' (₹)'+
-      '<input type="number" name="amount_'+index+'" min=".01" step=".01" required value="'+(item.amount/100)+'"></label>'
-    ).join('');
-    const upi = receipt.method==='UPI';
-    dialog('रसीद संपादित करें',
-      '<label>रसीद नंबर<input name="receipt_number" maxlength="60" value="'+escape(receipt.receipt_number)+'"></label>'+
-      '<label>भुगतान की तारीख<input type="date" name="paid_on" required max="'+ledger.today+'" value="'+escape(receipt.paid_on)+'"></label>'+
-      '<label>भुगतान का तरीका<select name="method">'+Object.entries(methods).map(([key,label])=>
-        '<option value="'+key+'"'+(receipt.method===key?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
-      '<label id="edit-receipt-transaction"'+(upi?'':' hidden')+'>यूपीआई ट्रांज़ैक्शन आईडी<input name="transaction_id" maxlength="100" value="'+
-      escape(receipt.transaction_id)+'"'+(upi?' required':' disabled')+'></label>'+fields,
-      'edit-receipt',values=>({id,receipt_number:values.receipt_number,paid_on:values.paid_on,method:values.method,
-        transaction_id:values.transaction_id,items:receipt.items.map((item,index)=>({id:item.id,amount:minor(values['amount_'+index])}))}));
-    const transaction = modal.querySelector('#edit-receipt-transaction');
-    const input = transaction.querySelector('input');
-    modal.querySelector('[name="method"]').addEventListener('change',event=>{
-      const isUpi = event.target.value==='UPI';
-      transaction.hidden = input.disabled = !isUpi;
-      input.required = isUpi;
-    });
-  }
+  if (name==='edit-receipt') openReceiptEditor(id);
   if (name==='print') openRentReceipt(id);
 });
+function openReceiptEditor(id) {
+  const receipt=receiptRows().find(p=>p.id===id);
+  if (!receipt) return;
+  const originalIds=new Set(receipt.items.map(item=>item.id));
+  const otherPayments=ledger.payments.filter(p=>!originalIds.has(p.id));
+  const editedMonths=new Map();
+  for (const item of receipt.items) {
+    if (item.month!=='opening' && item.month>(editedMonths.get(item.lease_id)||'')) {
+      editedMonths.set(item.lease_id,item.month);
+    }
+  }
+  const renterKey=l=>l.tenant_id?'tenant:'+l.tenant_id:'lease:'+l.id;
+  const renters=new Map();
+  for (const l of ledger.leases) {
+    const key=renterKey(l);
+    if (!renters.has(key)) renters.set(key,{name:tenantFor(l)?.name||l.tenant,leases:[]});
+    renters.get(key).leases.push(l);
+  }
+  const currentRenter=renterKey(lease(receipt.lease_id));
+  const renterOptions=[...renters.entries()].sort(([,a],[,b])=>a.name.localeCompare(b.name,'hi'))
+    .map(([key,renter])=>'<option value="'+escape(key)+'"'+(key===currentRenter?' selected':'')+'>'+
+      escape(renter.name)+'</option>').join('');
+  const upi=receipt.method==='UPI';
+  dialog('रसीद संपादित करें',
+    '<label>किरायेदार<select id="receipt-edit-renter">'+renterOptions+'</select></label>'+
+    '<div id="receipt-edit-items"></div>'+
+    '<button type="button" id="receipt-add-item">दुकान या माह जोड़ें</button>'+
+    '<p>कुल भुगतान <strong id="receipt-edit-total"></strong></p>'+
+    '<label>रसीद नंबर<input name="receipt_number" maxlength="60" value="'+escape(receipt.receipt_number)+'"></label>'+
+    '<label>भुगतान की तारीख<input type="date" name="paid_on" required max="'+ledger.today+'" value="'+escape(receipt.paid_on)+'"></label>'+
+    '<label>भुगतान का तरीका<select name="method">'+Object.entries(methods).map(([key,label])=>
+      '<option value="'+key+'"'+(receipt.method===key?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
+    '<label id="edit-receipt-transaction"'+(upi?'':' hidden')+'>यूपीआई ट्रांज़ैक्शन आईडी<input name="transaction_id" maxlength="100" value="'+
+      escape(receipt.transaction_id)+'"'+(upi?' required':' disabled')+'></label>',
+    'edit-receipt',values=>{
+      const items=[...lines.children].map(row=>({
+        lease_id:row.querySelector('[data-edit-lease]').value,
+        month:row.querySelector('[data-edit-month]').value,
+        amount:minor(row.querySelector('[data-edit-amount]').value)
+      }));
+      if (new Set(items.map(item=>JSON.stringify([item.lease_id,item.month]))).size!==items.length) {
+        throw new Error('एक दुकान और महीने की राशि एक ही पंक्ति में रखें।');
+      }
+      return {...values,id,edit_revision:receipt.edit_revision??null,items};
+    },'संशोधन सेव करें',()=>openRentReceipt(id));
+
+  const renter=modal.querySelector('#receipt-edit-renter');
+  const lines=modal.querySelector('#receipt-edit-items');
+  const add=modal.querySelector('#receipt-add-item');
+  const total=modal.querySelector('#receipt-edit-total');
+  const transaction=modal.querySelector('#edit-receipt-transaction');
+  const current=ledger.today.slice(0,7);
+  const categories={arrears:'बकाया',current:'चालू',advance:'एडवांस'};
+  let available=new Map();
+  const refreshTotal=()=>{
+    total.textContent=money([...lines.querySelectorAll('[data-edit-amount]')].reduce((sum,input)=>sum+minor(input.value),0));
+    for (const remove of lines.querySelectorAll('[data-edit-remove]')) remove.disabled=lines.children.length===1;
+    add.disabled=lines.children.length>=1200 || available.size===0;
+  };
+  const addLine=(item={})=>{
+    const row=document.createElement('div');
+    row.className='receipt-edit-line';
+    row.innerHTML='<label>दुकान<select data-edit-lease required><option value="">दुकान चुनें</option>'+
+      [...available.keys()].map(leaseId=>{
+        const l=lease(leaseId);
+        const label=shopLabel(shop(l.shop_id))+' · '+showMonth(l.start_month)+(l.end_month?' – '+showMonth(l.end_month):'');
+        return '<option value="'+escape(leaseId)+'">'+escape(label)+'</option>';
+      }).join('')+'</select></label>'+
+      '<label>किराये का महीना<select data-edit-month required></select></label>'+
+      '<label>राशि (₹)<input data-edit-amount type="number" min=".01" step=".01" required></label>'+
+      '<button type="button" data-edit-remove>हटाएँ</button>';
+    const shopSelect=row.querySelector('[data-edit-lease]');
+    const period=row.querySelector('[data-edit-month]');
+    const amount=row.querySelector('[data-edit-amount]');
+    const balanceLimit=()=>{
+      const balance=available.get(shopSelect.value)?.get(period.value);
+      amount.max=balance===undefined?'':String(balance/100);
+    };
+    const showPeriods=selected=>{
+      const months=available.get(shopSelect.value)||new Map();
+      period.innerHTML='<option value="">महीना चुनें</option>'+[...months].map(([month,balance])=>
+        '<option value="'+escape(month)+'">'+(month==='opening'?'':categories[paymentCategory(month,current)]+' · ')+
+        paymentPeriod({month})+' (बाकी '+money(balance)+')</option>').join('');
+      period.value=months.has(selected)?selected:'';
+      balanceLimit();
+    };
+    shopSelect.value=item.lease_id||'';
+    showPeriods(item.month);
+    amount.value=item.amount?item.amount/100:'';
+    shopSelect.addEventListener('change',()=>showPeriods(period.value));
+    period.addEventListener('change',balanceLimit);
+    amount.addEventListener('input',refreshTotal);
+    row.querySelector('[data-edit-remove]').onclick=()=>{row.remove();refreshTotal();};
+    lines.append(row);
+    refreshTotal();
+    return shopSelect;
+  };
+  const showRenter=items=>{
+    available=new Map(renters.get(renter.value).leases
+      .map(l=>[l.id,new Map(payablePeriods(l,otherPayments,editedMonths.get(l.id)))])
+      .filter(([,months])=>months.size));
+    lines.replaceChildren();
+    for (const item of items.length?items:[{}]) addLine(item);
+  };
+  const originalItems=[...receipt.items].sort((a,b)=>Number(b.id===id)-Number(a.id===id));
+  renter.addEventListener('change',()=>showRenter(renter.value===currentRenter?originalItems:[]));
+  add.onclick=()=>addLine().focus();
+  modal.querySelector('[name="method"]').addEventListener('change',event=>{
+    const isUpi=event.target.value==='UPI';
+    const input=transaction.querySelector('input');
+    transaction.hidden=input.disabled=!isUpi;
+    input.required=isUpi;
+  });
+  showRenter(originalItems);
+}
 function rentReceiptMarkup(receipt) {
   const rental=lease(receipt.lease_id);
   const renter=tenantFor(rental);
@@ -1660,6 +1752,10 @@ function rentReceiptMarkup(receipt) {
   const monthCount='कुल माह '+calendarMonths.length;
   const shops=[...new Set(receipt.items.map(item=>shopLabel(shop(lease(item.lease_id).shop_id))))].join(', ');
   const displayId=receipt.receipt_number||receipt.id;
+  const editedAt=Date.parse(receipt.edited_at);
+  const edited=Number.isFinite(editedAt)
+    ? '<p class="receipt-edited">संपादित · '+new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',dateStyle:'short'}).format(editedAt)+'</p>'
+    : '';
   const date=String(receipt.paid_on).slice(0,10).split('-').reverse().join('/');
   const amount=Number(receipt.amount/100).toLocaleString('en-IN',{minimumFractionDigits:receipt.amount%100?2:0,maximumFractionDigits:2})+'/-';
   const amountValue='<strong class="receipt-value-amount" style="--amount-length:'+amount.length+'"><span>'+amount+'</span></strong>';
@@ -1673,7 +1769,7 @@ function rentReceiptMarkup(receipt) {
       '<div class="receipt-period-lines"><div><b>माह</b><strong>'+escape(periods)+'</strong></div>'+
       '<div><b>दुकान संख्या</b><strong>'+escape(shops)+'</strong></div>'+
       '<small class="receipt-month-count">'+monthCount+'</small></div>'+
-      '<div class="rent-receipt-overlay receipt-art-bottom">'+artwork+amountValue+'</div></article>';
+      '<div class="rent-receipt-overlay receipt-art-bottom">'+artwork+amountValue+'</div>'+edited+'</article>';
   }
   return '<article class="rent-receipt-paper"><div class="rent-receipt-heading">'+
     '<img src="/dashboard-logo.png" alt="लोगो" width="145" height="104"><h2>Receipt</h2></div>'+
@@ -1688,7 +1784,7 @@ function rentReceiptMarkup(receipt) {
     (receipt.transaction_id?' · UPI संदर्भ '+escape(receipt.transaction_id):'')+'</p>'+
     '<footer><div class="rent-receipt-amount"><span>₹</span>'+amountValue+'</div>'+
     '<div class="rent-receipt-signature"><span aria-hidden="true"></span><b>हस्ताक्षर प्राप्तकर्ता</b></div>'+
-    '<div class="rent-receipt-signature"><small>हस्ताक्षर</small><span aria-hidden="true"></span><b>अब्दुल मालिक अंसारी</b></div></footer></article>';
+    '<div class="rent-receipt-signature"><small>हस्ताक्षर</small><span aria-hidden="true"></span><b>अब्दुल मालिक अंसारी</b></div></footer>'+edited+'</article>';
 }
 function showWhatsAppResponse(title,message,back) {
   modal.innerHTML='<h2>'+escape(title)+'</h2><p role="status">'+escape(message)+'</p>'+

@@ -1,4 +1,4 @@
-import {ensureBackupTables,ensureReceiptArtwork,shopBackupRoute,shopDriveCallback} from '../../lib/shop-backup.js';
+import {ensureBackupTables,ensureReceiptArtwork,ensureReceiptEditColumns,shopBackupRoute,shopDriveCallback} from '../../lib/shop-backup.js';
 const sessionCookie = 'shop_session';
 const day = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata'}).format(new Date());
 const monthValid = value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
@@ -317,6 +317,7 @@ async function ensureZeroRent(db) {
     return /CHECK\s*\(\s*rent\s*>=\s*0\s*\)/i.test(table?.sql || '');
   };
   if (await allowsZero()) return;
+  await ensureReceiptEditColumns(db);
   try {
     await db.batch([
       `CREATE TABLE leases_zero_rent (
@@ -343,10 +344,12 @@ async function ensureZeroRent(db) {
       paid_on TEXT NOT NULL,
       transaction_id TEXT,
       receipt_group TEXT,
-      receipt_number TEXT
+      receipt_number TEXT,
+      edited_at TEXT,
+      edit_revision TEXT
     )`,
       `INSERT INTO leases_zero_rent SELECT id,shop_id,tenant,phone,rent,start_month,end_month,tenant_id,opening,deposit,deposit_returned_on,deposit_receipt_number,deposit_paid_on FROM leases`,
-      `INSERT INTO payments_zero_rent SELECT id,lease_id,month,amount,method,paid_on,transaction_id,receipt_group,receipt_number FROM payments ORDER BY rowid`,
+      `INSERT INTO payments_zero_rent SELECT id,lease_id,month,amount,method,paid_on,transaction_id,receipt_group,receipt_number,edited_at,edit_revision FROM payments ORDER BY rowid`,
       `DROP TABLE payments`,
       `DROP TABLE leases`,
       `ALTER TABLE leases_zero_rent RENAME TO leases`,
@@ -1118,40 +1121,78 @@ export async function onRequest({request,env}) {
       const id = text(data.id);
       const receiptNumber = typeof data.receipt_number==='string' ? data.receipt_number.trim() : '';
       const transactionId = typeof data.transaction_id==='string' ? data.transaction_id.trim() : '';
-      const items = data.items;
+      const requested = data.items;
       if (!id || receiptNumber.length>60 || !dateValid(data.paid_on) || data.paid_on>day() ||
           !['Cash','UPI','Bank Transfer','Cheque'].includes(data.method) ||
           (data.method==='UPI' && (!transactionId || transactionId.length>100)) ||
-          !Array.isArray(items) || !items.length || items.length>1200 ||
-          items.some(item=>!item || typeof item.id!=='string' || !item.id || !validAmount(item.amount)) ||
-          new Set(items.map(item=>item.id)).size!==items.length) {
+          !Array.isArray(requested) || !requested.length || requested.length>1200 ||
+          requested.some(item=>!item || !validAmount(item.amount))) {
         return send({error:'रसीद की राशि, तारीख और भुगतान का विवरण जाँचें।'},400);
       }
-      const result = await db.prepare(`WITH requested AS (
-        SELECT json_extract(value,'$.id') AS id, json_extract(value,'$.amount') AS amount
-        FROM json_each(?)
-      ), receipt AS MATERIALIZED (
-        SELECT p.id,p.lease_id,p.month FROM payments AS p
-        WHERE p.receipt_group=? OR (p.receipt_group IS NULL AND p.id=?)
-      ), totals AS (
-        SELECT receipt.lease_id,receipt.month,SUM(requested.amount) AS amount
-        FROM receipt JOIN requested USING(id) GROUP BY receipt.lease_id,receipt.month
-      )
-      UPDATE payments SET amount=(SELECT amount FROM requested WHERE requested.id=payments.id),
-        method=?,paid_on=?,transaction_id=?,receipt_number=CASE WHEN id=? THEN ? END
-      WHERE id IN (SELECT id FROM receipt)
-        AND (SELECT COUNT(*) FROM receipt JOIN requested USING(id))=(SELECT COUNT(*) FROM requested)
-        AND (SELECT COUNT(*) FROM receipt)=(SELECT COUNT(*) FROM requested)
-        AND NOT EXISTS (
-          SELECT 1 FROM totals JOIN leases ON leases.id=totals.lease_id
-          WHERE totals.amount + COALESCE((
-            SELECT SUM(other.amount) FROM payments AS other
-            WHERE other.lease_id=totals.lease_id AND other.month=totals.month
-              AND other.id NOT IN (SELECT id FROM receipt)
-          ),0) > CASE WHEN totals.month='opening' THEN leases.opening ELSE leases.rent END
-        )`)
-        .bind(JSON.stringify(items),id,id,data.method,data.paid_on,data.method==='UPI'?transactionId:null,id,receiptNumber || null).run();
-      if (!result.meta.changes) return send({error:'रसीद नहीं मिली या संशोधित राशि देय किराये से अधिक है।'},409);
+      await ensureReceiptEditColumns(db);
+      const {results:original} = await db.prepare(`SELECT id,lease_id,month,edit_revision FROM payments
+        WHERE receipt_group=? OR (receipt_group IS NULL AND id=?)`).bind(id,id).all();
+      const anchor = original.find(item=>item.id===id);
+      if (!anchor) return send({error:'रसीद नहीं मिली।'},404);
+
+      const conflict = () => send({error:'रसीद बदल चुकी है। पेज रीफ़्रेश करके फिर संपादित करें।'},409);
+      let items = requested;
+      if (Object.hasOwn(data,'edit_revision')) {
+        if (data.edit_revision!==anchor.edit_revision) return conflict();
+      } else {
+        // Older clients send an amount for each existing line instead of new allocations.
+        const byId = new Map(original.map(item=>[item.id,item]));
+        if (requested.length!==byId.size || new Set(requested.map(item=>item.id)).size!==byId.size ||
+            requested.some(item=>!byId.has(item.id))) return conflict();
+        items = requested.map(item=>({...byId.get(item.id),amount:item.amount}))
+          .sort((a,b)=>Number(b.id===id)-Number(a.id===id));
+      }
+      if (items.some(item=>typeof item.lease_id!=='string' || !item.lease_id || typeof item.month!=='string' ||
+          (item.month!=='opening' && !monthValid(item.month))) ||
+          new Set(items.map(item=>JSON.stringify([item.lease_id,item.month]))).size!==items.length) {
+        return send({error:'हर दुकान और महीने के लिए एक ही सही राशि दर्ज करें।'},400);
+      }
+      const allocations = items.map(({lease_id,month,amount},index)=>({id:index?crypto.randomUUID():id,lease_id,month,amount}));
+      const revision = crypto.randomUUID();
+      const result = await db.batch([
+        db.prepare(`WITH requested AS (
+          SELECT key AS position, json_extract(value,'$.id') AS id, json_extract(value,'$.lease_id') AS lease_id,
+            json_extract(value,'$.month') AS month, json_extract(value,'$.amount') AS amount
+          FROM json_each(?)
+        ), receipt AS MATERIALIZED (
+          SELECT id FROM payments WHERE receipt_group=? OR (receipt_group IS NULL AND id=?)
+        ), payable AS (
+          SELECT requested.* FROM requested JOIN leases ON leases.id=requested.lease_id
+          JOIN leases AS anchor ON anchor.id=?
+          WHERE (leases.id=anchor.id OR leases.tenant_id=anchor.tenant_id)
+            AND (requested.month='opening' OR (leases.start_month<=requested.month AND
+              (leases.end_month IS NULL OR leases.end_month>=requested.month)))
+            AND requested.amount<=CASE WHEN requested.month='opening' THEN leases.opening ELSE leases.rent END -
+              COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.lease_id=requested.lease_id
+                AND p.month=requested.month AND p.id NOT IN (SELECT id FROM receipt)),0)
+        )
+        INSERT INTO payments (id,lease_id,month,amount,method,paid_on,transaction_id,receipt_number,receipt_group,edited_at,edit_revision)
+        SELECT id,lease_id,month,amount,?,?,?,CASE WHEN position=0 THEN ? END,?,
+          CASE WHEN position=0 THEN ? END, CASE WHEN position=0 THEN ? END
+        FROM payable WHERE (SELECT COUNT(*) FROM payable)=(SELECT COUNT(*) FROM requested)
+          AND EXISTS(SELECT 1 FROM payments WHERE id=? AND edit_revision IS ?)
+        ON CONFLICT(id) DO UPDATE SET lease_id=excluded.lease_id,month=excluded.month,amount=excluded.amount,
+          method=excluded.method,paid_on=excluded.paid_on,transaction_id=excluded.transaction_id,
+          receipt_number=excluded.receipt_number,receipt_group=excluded.receipt_group,
+          edited_at=excluded.edited_at,edit_revision=excluded.edit_revision`).bind(
+          JSON.stringify(allocations),id,id,items[0].lease_id,data.method,data.paid_on,
+          data.method==='UPI'?transactionId:null,receiptNumber||null,id,new Date().toISOString(),revision,id,anchor.edit_revision),
+        // The new revision exists only if validation and the replacement write succeeded in this batch.
+        db.prepare(`DELETE FROM payments WHERE receipt_group=?
+          AND id NOT IN (SELECT json_extract(value,'$.id') FROM json_each(?))
+          AND EXISTS(SELECT 1 FROM payments WHERE id=? AND edit_revision=?)`)
+          .bind(id,JSON.stringify(allocations),id,revision)
+      ]);
+      if (!result[0].meta.changes) {
+        const current = await db.prepare('SELECT edit_revision FROM payments WHERE id=?').bind(id).first();
+        if (!current || current.edit_revision!==anchor.edit_revision) return conflict();
+        return send({error:'दुकान, किरायेदारी का महीना और बाकी किराये की राशि जाँचें।'},409);
+      }
       return send({ok:true});
     }
     if (method === 'POST' && route === 'payments') {
