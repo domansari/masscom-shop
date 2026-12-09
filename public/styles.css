@@ -25,6 +25,11 @@ button,.button,input,select{font:inherit;border:1px solid #ffffff40;border-radiu
 button,.button{cursor:pointer;text-decoration:none;display:inline-block;background:#ffffff13} button:hover,.button:hover{background:#ffffff2b}
 button:disabled{opacity:.6;cursor:wait}.primary{background:#166534;border-color:#86efac45}.primary:hover{background:#15803d}
 label{display:grid;gap:6px;margin-bottom:12px}input,select{min-width:0}form{display:grid;gap:6px}
+.shop-filter-row{display:flex;align-items:end;gap:8px;max-width:100%;overflow-x:auto;padding:2px;font-size:.875rem}
+.shop-filter-row label{flex:0 0 clamp(7.5rem,24vw,11rem);min-width:0;margin:0}
+.shop-filter-row select{width:100%;padding:6px 8px;text-overflow:ellipsis}
+.shop-filter-row button{flex:none;white-space:nowrap;padding:6px 9px}
+.tenant-tab-panel .toolbar>div{min-width:0;max-width:100%}
 .receipt-filters{display:flex;align-items:end;gap:8px;max-width:100%;overflow-x:auto;margin-bottom:12px;padding:2px 2px 5px;font-size:.875rem}
 .receipt-filters label{flex:none;margin:0;white-space:nowrap}
 .receipt-filters input,.receipt-filters select{max-width:13rem;padding:6px 8px}

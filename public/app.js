@@ -59,8 +59,9 @@ let receiptMonthFilter = '';
 let receiptSortDirection = 'desc';
 let marketFilter = '';
 let tenantListMarket = '';
-let depositMarket = '';
-let rentTenantMarket = '';
+const rentShopFilter = {market:'',shopId:''};
+const tenancyShopFilter = {market:'',shopId:''};
+const depositShopFilter = {market:'',shopId:''};
 const depositReturnPasswords = new Map();
 const activeMarkets = () => ledger.markets.filter(m=>!m.is_archived);
 const activeShops = () => ledger.shops.filter(s=>!s.is_archived);
@@ -68,12 +69,27 @@ const shop = id => ledger.shops.find(s=>s.id===id);
 const marketOf = s => ledger.markets.find(m=>m.id===s.market_id);
 const shopNumber = s => marketOf(s) ? s.code.slice(marketOf(s).prefix.length+1) : s.code;
 const shopLabel = s => marketOf(s) ? marketOf(s).name+' · '+shopNumber(s) : s.code;
-const inMarket = s => !marketFilter || (s.market_id || 'unassigned') === marketFilter;
+const shopNumberOrder = new Intl.Collator('hi-IN',{numeric:true,sensitivity:'base'});
+const compareShops = (a,b) => shopNumberOrder.compare(shopNumber(a),shopNumber(b)) ||
+  shopNumberOrder.compare(shopLabel(a),shopLabel(b));
+const compareLeaseShops = (a,b) => compareShops(shop(a.shop_id),shop(b.shop_id));
+const matchesMarket = (s,market) => !market || (s?.market_id || 'unassigned')===market;
+const inMarket = s => matchesMarket(s,marketFilter);
 const marketOptions = (selected, filter=false) =>
   '<option value="">'+(filter?'सभी मार्केट':'मार्केट नहीं चुना')+'</option>'+
   (filter && activeShops().some(s=>!s.market_id)?'<option value="unassigned"'+(selected==='unassigned'?' selected':'')+'>बिना मार्केट</option>':'')+
   activeMarkets().map(m=>'<option value="'+escape(m.id)+'"'+(m.id===selected?' selected':'')+'>'+escape(m.name)+'</option>').join('');
 const marketPicker = () => '<label>मार्केट<select id="market-filter">'+marketOptions(marketFilter,true)+'</select></label>';
+function shopFilterLeases(leases,filter) {
+  return leases.filter(l=>matchesMarket(shop(l.shop_id),filter.market));
+}
+function shopFilterControls(prefix,filter,leases,marketLabel='मार्केट') {
+  const shops=[...new Set(leases.map(l=>l.shop_id))].map(shop).sort(compareShops);
+  return '<label>'+marketLabel+'<select id="'+prefix+'-market">'+marketOptions(filter.market,true)+'</select></label>'+
+    '<label>दुकान नंबर चुनें<select id="'+prefix+'-shop"><option value="">सभी दुकानें</option>'+
+    shops.map(s=>'<option value="'+escape(s.id)+'"'+(s.id===filter.shopId?' selected':'')+'>'+
+      escape(filter.market?shopNumber(s):shopLabel(s))+'</option>').join('')+'</select></label>';
+}
 const tenantFor = l => ledger.tenants.find(t=>t.id===l.tenant_id);
 const lease = id => ledger.leases.find(l=>l.id===id);
 const includesMonth = (l,m) => l.start_month <= m && (!l.end_month || l.end_month >= m);
@@ -145,7 +161,7 @@ function rentRows(selected) {
   return ledger.leases.filter(l=>includesMonth(l,selected)).map(l=>{
     const paid = totals.get(l.id)||0;
     return {l,paid,balance:l.rent-paid};
-  }).sort((a,b)=>shop(a.l.shop_id).code.localeCompare(shop(b.l.shop_id).code,undefined,{numeric:true}));
+  }).sort((a,b)=>compareLeaseShops(a.l,b.l));
 }
 function openingRows() {
   const totals = new Map();
@@ -153,7 +169,7 @@ function openingRows() {
   return ledger.leases.filter(l=>l.opening>0).map(l=>{
     const paid = totals.get(l.id)||0;
     return {l,paid,balance:l.opening-paid};
-  });
+  }).sort((a,b)=>compareLeaseShops(a.l,b.l));
 }
 function tenantOutstandingData(asOf) {
   const paidByPeriod = new Map();
@@ -182,13 +198,14 @@ function tenantOutstandingData(asOf) {
     });
     const group = groups.get(groupKey);
     group.shops.push({
-      market:marketOf(leasedShop)?.name||'बिना मार्केट',
+      leasedShop,market:marketOf(leasedShop)?.name||'बिना मार्केट',
       shop:leasedShop?shopNumber(leasedShop):'—',
       amount:total
     });
     group.total += total;
   }
-  return [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name,'hi'));
+  for (const group of groups.values()) group.shops.sort((a,b)=>compareShops(a.leasedShop,b.leasedShop));
+  return [...groups.values()].sort((a,b)=>compareShops(a.shops[0].leasedShop,b.shops[0].leasedShop));
 }
 function receiptRows() {
   const groups = new Map();
@@ -973,7 +990,7 @@ function render(error = '') {
     else body='<a class="button" href="#tenants/deposits">← सुरक्षा राशि सूची</a><h2>सुरक्षा राशि वापसी दर्ज करें</h2><p>'+escape(tenantFor(l)?.name||l.tenant)+' · '+escape(shopLabel(shop(l.shop_id)))+' · '+money(l.deposit)+'</p>'+action('print-return-form',id,'वापसी रसीद प्रिंट करें')+'<form id="deposit-return-form" data-id="'+escape(id)+'"><label>वापसी की तारीख<input type="date" name="returned_on" value="'+ledger.today+'" max="'+ledger.today+'" required></label><label>वापसी का विवरण<textarea name="description" maxlength="1000" rows="4" required placeholder="वापसी और किरायेदार की सहमति का विवरण"></textarea></label><label>हस्ताक्षरित रसीद संलग्न करें<input type="file" name="attachment" accept="image/jpeg,image/png,image/webp,application/pdf" required></label><p class="field-help">रसीद JPG, PNG, WebP या PDF हो सकती है। छोटी फ़ाइल चुनें, अधिकतम 180 KB।</p><p class="error" role="alert"></p><button class="primary">वापसी सेव करें</button></form>';
   } else if (route === 'deposits') {
     const records=ledger.leases.filter(l=>l.deposit>0).map(l=>({l,t:tenantFor(l),s:shop(l.shop_id),r:ledger.deposit_returns?.find(item=>item.lease_id===l.id)}))
-      .sort((a,b)=>(a.t?.name||a.l.tenant).localeCompare(b.t?.name||b.l.tenant,'hi') || (a.s?.code||'').localeCompare(b.s?.code||'','hi',{numeric:true}));
+      .sort((a,b)=>compareShops(a.s,b.s));
     const held=records.filter(({l})=>!l.deposit_returned_on).reduce((sum,{l})=>sum+l.deposit,0);
     body=toolbar('सुरक्षा राशि')+table(['किरायेदार','मार्केट','दुकान संख्या','जमा सुरक्षा राशि','स्थिति',''],records.map(({l,t,s,r})=>[
       escape(t?.name||l.tenant),escape(marketOf(s)?.name||'बिना मार्केट'),escape(s?shopNumber(s):'—'),money(l.deposit),
@@ -998,7 +1015,7 @@ function render(error = '') {
         '<p>व्यापार · '+escape(tenant.business || '—')+'</p>'+
         '<p>किरायेदार आईडी नंबर · '+escape(formatTenantId(tenant.tenant_id_number) || '—')+'</p>'+
         '<p>स्थिति · '+(tenant.is_active?'सक्रिय':'निष्क्रिय')+'</p>'+
-        table(['दुकान','सुरक्षा राशि जमा','वापसी','किरायेदारी','रसीद',''],ledger.leases.filter(l=>l.tenant_id===tenant.id).map(l=>[
+        table(['दुकान','सुरक्षा राशि जमा','वापसी','किरायेदारी','रसीद',''],ledger.leases.filter(l=>l.tenant_id===tenant.id).sort(compareLeaseShops).map(l=>[
           escape(shopLabel(shop(l.shop_id))),money(l.deposit),
           l.deposit_returned_on ? showDate(l.deposit_returned_on) : l.deposit ? 'वापसी बाकी' : '—',
           l.end_month ? showMonth(l.end_month)+' तक' : 'जारी',
@@ -1024,7 +1041,7 @@ function render(error = '') {
   } else if (route === 'shops') {
     const headers = ['मार्केट','दुकान','पता','स्थिति','आवंटित किरायेदार','चालू माह जमा / बाकी',''];
     const currentRentByLease = new Map(rentRows(current).map(row=>[row.l.id,row]));
-    const rows = activeShops().filter(inMarket).map(s=>{
+    const rows = activeShops().filter(inMarket).sort(compareShops).map(s=>{
       const allocations = ledger.leases.filter(l=>l.shop_id===s.id);
       const currentLease = allocations.find(l=>includesMonth(l,current));
       const nextLease = allocations.filter(l=>l.start_month>current).at(-1);
@@ -1088,11 +1105,6 @@ function render(error = '') {
       (tenantDueRows.length?action('send-all-rent-reminders','','सभी को WhatsApp भेजें','message')+' ':'')+
       action('show-rent-reminder-report','','WhatsApp रिपोर्ट','message'))+
       '<p>चुने गए माह तक जिन किरायेदारों का किराया बाकी है, उनकी सूची।</p>'+tenantDueTable();
-    const marketOrder = new Map(activeMarkets().map((market,index)=>[market.id,index]));
-    const shopNumberOrder = new Intl.Collator('hi-IN',{numeric:true,sensitivity:'base'});
-    const compareShops = (a,b) =>
-      (marketOrder.get(a.market_id) ?? marketOrder.size) - (marketOrder.get(b.market_id) ?? marketOrder.size) ||
-      shopNumberOrder.compare(shopNumber(a),shopNumber(b));
     const firstShop = new Map();
     for (const allocation of ledger.leases) {
       if (allocation.end_month && allocation.end_month<current) continue;
@@ -1135,16 +1147,21 @@ function render(error = '') {
           allocations.filter(isOccupied).map(l=>shop(l.shop_id)).sort(compareShops).map(s=>escape(shopLabel(s))).join('<br>') || '—',
           '<a class="button action-details" href="#tenant/'+escape(t.id)+'">विवरण</a> '+statusAction+tenancyActions];
       }));
-    const tenancyRecordContent = toolbar('किरायेदारी का रिकॉर्ड',marketPicker()) + table(['दुकान','किरायेदार','फ़ोन','मासिक किराया','शुरुआती माह','अंतिम माह','जमा भुगतान',''],ledger.leases.filter(l=>inMarket(shop(l.shop_id))).map(l=>[
+    const tenancyLeases=shopFilterLeases(ledger.leases,tenancyShopFilter);
+    const tenancyControls='<div class="shop-filter-row">'+shopFilterControls('tenancy',tenancyShopFilter,tenancyLeases)+'</div>';
+    const tenancyRecordContent = toolbar('किरायेदारी का रिकॉर्ड',tenancyControls) + table(['दुकान','किरायेदार','फ़ोन','मासिक किराया','शुरुआती माह','अंतिम माह','जमा भुगतान',''],tenancyLeases
+      .filter(l=>!tenancyShopFilter.shopId || l.shop_id===tenancyShopFilter.shopId)
+      .sort(compareLeaseShops).map(l=>[
       escape(shopLabel(shop(l.shop_id))),escape(tenantFor(l)?.name ?? l.tenant),escape(tenantFor(l)?.phone ?? l.phone),money(l.rent),showMonth(l.start_month),
       l.end_month ? showMonth(l.end_month) : 'जारी',tenancyPayments(receiptsByLease.get(l.id) || []),'<a class="button action-details" href="#tenant/'+escape(l.tenant_id)+'">किरायेदार विवरण</a>'
     ]));
-    const depositRecords=ledger.leases.filter(l=>l.deposit>0 && (!depositMarket ||
-      (shop(l.shop_id).market_id || 'unassigned')===depositMarket)).map(l=>({l,t:tenantFor(l),s:shop(l.shop_id)}))
-      .sort((a,b)=>(a.t?.name||a.l.tenant).localeCompare(b.t?.name||b.l.tenant,'hi') || (a.s?.code||'').localeCompare(b.s?.code||'','hi',{numeric:true}));
+    const depositLeases=shopFilterLeases(ledger.leases.filter(l=>l.deposit>0),depositShopFilter);
+    const depositRecords=depositLeases.filter(l=>!depositShopFilter.shopId || l.shop_id===depositShopFilter.shopId)
+      .map(l=>({l,t:tenantFor(l),s:shop(l.shop_id)}))
+      .sort((a,b)=>compareShops(a.s,b.s));
     const heldDeposits=depositRecords.filter(({l})=>!l.deposit_returned_on).reduce((sum,{l})=>sum+l.deposit,0);
-    const depositMarketPicker = '<label>मार्केट<select id="deposit-market">'+marketOptions(depositMarket,true)+'</select></label>';
-    const depositContent=toolbar('सुरक्षा राशि',depositMarketPicker)+table(['किरायेदार','मार्केट','दुकान संख्या','जमा सुरक्षा राशि','स्थिति',''],depositRecords.map(({l,t,s})=>[
+    const depositControls='<div class="shop-filter-row">'+shopFilterControls('deposit',depositShopFilter,depositLeases)+'</div>';
+    const depositContent=toolbar('सुरक्षा राशि',depositControls)+table(['किरायेदार','मार्केट','दुकान संख्या','जमा सुरक्षा राशि','स्थिति',''],depositRecords.map(({l,t,s})=>[
       escape(t?.name||l.tenant),escape(marketOf(s)?.name||'बिना मार्केट'),escape(s?shopNumber(s):'—'),money(l.deposit),
       l.deposit_returned_on?'वापस · '+showDate(l.deposit_returned_on):'जमा',
       action('deposit-details',l.id,'विवरण देखें','details')+' '+(!l.deposit_returned_on?action('edit-deposit',l.id,'सुधारें','edit')+' '+action('return-deposit',l.id,'वापस करें','pay'):'')
@@ -1160,9 +1177,11 @@ function render(error = '') {
       '<section class="tenant-tab-panel"'+(tenantTab==='leases'?'':' hidden')+'>'+tenancyRecordContent+'</section>'+
       '<section class="tenant-tab-panel"'+(tenantTab==='deposits'?'':' hidden')+'>'+depositContent+'</section>';
   } else if (route === 'rent') {
-    const inRentMarket = l => !rentTenantMarket ||
-      (shop(l.shop_id)?.market_id || 'unassigned')===rentTenantMarket;
-    const allocated = new Set(ledger.leases.filter(inRentMarket).map(l=>l.tenant_id));
+    const rentLeases=shopFilterLeases(ledger.leases,rentShopFilter);
+    const inRentShop=l=>matchesMarket(shop(l.shop_id),rentShopFilter.market) &&
+      (!rentShopFilter.shopId || l.shop_id===rentShopFilter.shopId);
+    const tenantIds=[...new Set(rentLeases.filter(inRentShop).sort(compareLeaseShops).map(l=>l.tenant_id))];
+    const tenants=new Map(ledger.tenants.map(t=>[t.id,t]));
     const months = new Set([current,month]);
     for (const l of ledger.leases) {
       const date = new Date(l.start_month+'-01T00:00:00Z');
@@ -1177,20 +1196,20 @@ function render(error = '') {
     const monthOptions = [...months].sort().reverse().map(key=>
       '<option value="'+escape(key)+'"'+(key===month?' selected':'')+'>'+showMonth(key)+'</option>'
     ).join('');
-    const tenantOptions = ledger.tenants.filter(t=>allocated.has(t.id)).map(t=>
+    const tenantOptions = tenantIds.map(id=>tenants.get(id)).filter(Boolean).map(t=>
       '<option value="'+escape(t.id)+'">'+escape(t.name+(t.phone?' · '+formatMobile(t.phone):''))+'</option>'
     ).join('');
-    body = '<form id="rent-tenant-form"><label>मार्केट चुनें<select id="rent-tenant-market">'+
-      marketOptions(rentTenantMarket,true)+'</select></label><label>किरायेदार चुनें<select name="tenant_id" required>'+
+    body = '<form id="rent-tenant-form" class="shop-filter-row">'+shopFilterControls('rent-tenant',rentShopFilter,rentLeases,'मार्केट चुनें')+
+      '<label>किरायेदार चुनें<select name="tenant_id" required>'+
       '<option value="">किरायेदार चुनें</option>'+tenantOptions+'</select></label>'+
-      '<div><button class="action-pay" type="submit">किराया जमा करें</button></div></form>'+
+      '<button class="action-pay" type="submit">किराया जमा करें</button></form>'+
       '<hr>'+toolbar('मासिक किराया','<label>किराये का महीना<select id="month">'+monthOptions+'</select></label>') +
-      table(['दुकान','किरायेदार','किराया','जमा','बाकी',''],rentRows(month).filter(({l})=>inRentMarket(l)).map(({l,paid,balance})=>[
+      table(['दुकान','किरायेदार','किराया','जमा','बाकी',''],rentRows(month).filter(({l})=>inRentShop(l)).map(({l,paid,balance})=>[
         escape(shopLabel(shop(l.shop_id))),escape(tenantFor(l)?.name ?? l.tenant),money(l.rent),money(paid),money(balance),
         (balance>0?action(tenantFor(l)?.id?'tenant-payment':'payment',tenantFor(l)?.id || l.id,'सभी दुकानों का किराया जमा करें','pay'):'पूरा जमा '+action(tenantFor(l)?.id?'tenant-payment':'payment',tenantFor(l)?.id || l.id,'अन्य माह जमा करें','pay'))+receiptActionFor(l.id,month)
       ]));
     body += toolbar('शुरुआती बकाया') + table(['दुकान','किरायेदार','शुरुआत में दर्ज रकम','जमा','अब बाकी',''],
-      openingRows().filter(({l})=>inRentMarket(l)).map(({l,paid,balance})=>[
+      openingRows().filter(({l})=>inRentShop(l)).map(({l,paid,balance})=>[
         escape(shopLabel(shop(l.shop_id))),escape(tenantFor(l)?.name ?? l.tenant),money(l.opening),money(paid),money(balance),
         (balance>0?action(tenantFor(l)?.id?'tenant-payment':'opening-payment',tenantFor(l)?.id || l.id,'सभी दुकानों का बकाया जमा करें','pay'):'पूरा जमा')+receiptActionFor(l.id,'opening')
       ]));
@@ -1299,14 +1318,20 @@ function render(error = '') {
     render();
     document.querySelector('[data-tenant-tab="'+tenantTab+'"]')?.focus();
   }));
-  document.querySelector('#rent-tenant-market')?.addEventListener('change',event=>{
-    rentTenantMarket=event.target.value;
-    render();
-    document.querySelector('#rent-tenant-market')?.focus();
-  });
+  for (const [prefix,filter] of [['rent-tenant',rentShopFilter],['tenancy',tenancyShopFilter],['deposit',depositShopFilter]]) {
+    for (const [suffix,field] of [['market','market'],['shop','shopId']]) {
+      const selector='#'+prefix+'-'+suffix;
+      document.querySelector(selector)?.addEventListener('change',event=>{
+        filter[field]=event.target.value;
+        if (field==='market') filter.shopId='';
+        render();
+        document.querySelector(selector)?.focus();
+      });
+    }
+  }
   document.querySelector('#rent-tenant-form')?.addEventListener('submit',event=>{
     event.preventDefault();
-    openTenantPayment('tenant-payment',new FormData(event.currentTarget).get('tenant_id'));
+    openTenantPayment('tenant-payment',new FormData(event.currentTarget).get('tenant_id'),rentShopFilter.shopId);
   });
   document.querySelectorAll('[data-tenant-due-month]').forEach(select=>select.addEventListener('change',event=>{
     if (!event.target.value) return;
@@ -1320,11 +1345,6 @@ function render(error = '') {
     document.querySelector('#tenant-list-market')?.focus();
   });
   document.querySelector('#market-filter')?.addEventListener('change',event=>{marketFilter=event.target.value;render();});
-  document.querySelector('#deposit-market')?.addEventListener('change',event=>{
-    depositMarket=event.target.value;
-    render();
-    document.querySelector('#deposit-market')?.focus();
-  });
   document.querySelector('#receipt-date-from')?.addEventListener('change',event=>{
     receiptDateFrom=event.target.value;
     if (receiptDateTo && receiptDateTo<receiptDateFrom) receiptDateTo='';
@@ -2071,9 +2091,11 @@ function receiptActionFor(leaseId,period) {
 function paymentCategory(period,current) {
   return period==='opening' || period<current ? 'arrears' : period===current ? 'current' : 'advance';
 }
-function openTenantPayment(name,id) {
+function openTenantPayment(name,id,shopId='') {
   const combined = name==='tenant-payment';
-  const leases = combined ? ledger.leases.filter(l=>l.tenant_id===id) : [lease(id)];
+  const leases = combined
+    ? ledger.leases.filter(l=>l.tenant_id===id && (!shopId || l.shop_id===shopId)).sort(compareLeaseShops)
+    : [lease(id)];
   const current = ledger.today.slice(0,7);
   const paymentOptions = leases.map(l=>({l,periods:payablePeriods(l)})).filter(({periods})=>periods.length);
   if (!paymentOptions.length) { window.alert('जमा करने के लिए कोई किराया बाकी नहीं है।'); return; }
@@ -2092,7 +2114,7 @@ function openTenantPayment(name,id) {
   const quickFill = '<div class="payment-quick-actions">'+
     '<button type="button" data-fill="current"'+(!categories.has('current')||categories.has('arrears')?' disabled':'')+'>चालू माह</button> '+
     '<button type="button" data-fill="arrears"'+(categories.has('arrears')?'':' disabled')+'>बकाया</button>'+
-    (months.length?' <button type="button" id="select-advance" aria-controls="advance-controls" aria-expanded="false"'+(categories.has('arrears')||categories.has('current')?' disabled':'')+'>एडवांस</button>':'')+
+    (months.length?' <button type="button" id="select-advance" aria-controls="advance-controls" aria-expanded="false"'+(categories.has('arrears')||categories.has('current')?' disabled':'')+'>एडवांस जमा करें</button>':'')+
     '</div>'+
     (months.length?'<div id="advance-controls" hidden>'+
       '<div id="advance-month-selectors"><label>एडवांस का महीना<select id="advance-month-0" data-advance-month><option value="">महीना चुनें</option>'+
@@ -2103,7 +2125,7 @@ function openTenantPayment(name,id) {
     '<p id="payment-fill-status" role="status"></p>';
   const paymentId=crypto.randomUUID();
   const tenant = combined ? ledger.tenants.find(t=>t.id===id) : tenantFor(leases[0]);
-  dialog(combined?'सभी आवंटित दुकानों का किराया जमा करें':'किराया जमा करें','<p>'+escape(tenant?.name ?? leases[0].tenant)+'</p>'+
+  dialog(combined && !shopId?'सभी आवंटित दुकानों का किराया जमा करें':'किराया जमा करें','<p>'+escape(tenant?.name ?? leases[0].tenant)+'</p>'+
     quickFill+'<div id="payment-period-fields" hidden>'+periodFields+'</div>'+
     '<p>कुल भुगतान <strong id="payment-total"></strong></p>'+
     '<label>रसीद नंबर<input name="receipt_number" maxlength="60" required></label>'+
