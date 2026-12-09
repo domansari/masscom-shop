@@ -1053,8 +1053,8 @@ function render(error = '') {
         ? '<a class="button action-details" href="#tenant/'+escape(tenant.id)+'/shops">'+tenantName+'</a>'
         : tenantName;
       const paymentLease = currentLease || nextLease;
-      const pay = paymentLease ? ' '+action(tenant?.id?'tenant-payment':'payment',tenant?.id || paymentLease.id,'किराया जमा करें','pay') : '';
       const currentRent = currentLease ? currentRentByLease.get(currentLease.id) : null;
+      const pay = paymentLease ? ' '+action(tenant?.id?'tenant-payment':'payment',tenant?.id || paymentLease.id,currentRent && currentRent.balance<=0?'एडवांस जमा करें':'किराया जमा करें','pay') : '';
       const paidStatus = currentRent
         ? (currentRent.balance<=0?'पूरा जमा':money(currentRent.paid)+' जमा · '+money(Math.max(0,currentRent.balance))+' बाकी')
         : '—';
