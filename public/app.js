@@ -987,9 +987,9 @@ function render(error = '') {
     const due=tenantOutstandingData(ledger.today.slice(0,7));
     body=toolbar('Cashfree Test Payment')+
       '<p><strong>Sandbox — वास्तविक किराया, बैंक भुगतान या WhatsApp संदेश नहीं।</strong></p>'+
-      '<div class="toolbar"><button type="button" id="cf-test-one">₹1 Create Order</button> <button type="button" id="cf-test-ten">₹10 Create Order</button> <button type="button" id="cf-link-one">₹1 टेस्ट लिंक</button> <button type="button" id="cf-test-refresh">रिपोर्ट देखें</button></div>'+
+      '<div class="toolbar"><button type="button" id="cf-test-one">₹1 Create Order</button> <button type="button" id="cf-test-ten">₹10 Create Order</button> <button type="button" id="cf-link-one">₹1 टेस्ट लिंक</button> <button type="button" id="cf-qr-one">₹1 UPI QR टेस्ट</button> <button type="button" id="cf-test-refresh">रिपोर्ट देखें</button></div>'+
       '<h3>बकाया किराया — टेस्ट लिंक</h3><label>किरायेदार<select id="cf-rent-target"><option value="">चुनें</option>'+due.map(row=>'<option value="'+escape((row.id?'tenant/':'lease/')+(row.id||row.leaseId))+'" data-amount="'+row.total+'">'+escape(row.name)+' — '+money(row.total)+'</option>').join('')+'</select></label>'+
-      '<button type="button" id="cf-rent-create">पूरे बकाये का टेस्ट लिंक बनाएँ</button><p>Cashfree checkout में उपलब्ध UPI विकल्प से टेस्ट करें। यह पेज सामने खुला रहने पर हर 20 सेकंड में एक लंबित टेस्ट भुगतान की स्थिति जाँची जाएगी।</p>'+
+      '<button type="button" id="cf-rent-create">पूरे बकाये का टेस्ट लिंक बनाएँ</button> <button type="button" id="cf-rent-qr">पूरे बकाये का UPI QR बनाएँ</button><p>Cashfree checkout में उपलब्ध UPI विकल्प से टेस्ट करें। यह पेज सामने खुला रहने पर हर 20 सेकंड में एक लंबित टेस्ट भुगतान की स्थिति जाँची जाएगी।</p>'+
       '<p id="cf-test-status" role="status"></p><div id="cf-order-session"></div><div id="cf-test-links"></div>';
   } else if (route.startsWith('deposit-return/')) {
     const id=route.slice('deposit-return/'.length);
@@ -1297,10 +1297,17 @@ function render(error = '') {
   root.innerHTML = pageHeader+(isMarketPage ? body : '<section class="panel">'+body+'</section>');
   if(route==='cashfree-test'){
     const status=root.querySelector('#cf-test-status'),list=root.querySelector('#cf-test-links'),session=root.querySelector('#cf-order-session');
-    let busy=false,rows=[],cursor=0;
+    let busy=false,rows=[],cursor=0,displayedQr=null;
     const safeUrl=value=>{try{const u=new URL(value);return u.protocol==='https:'&&(/(^|\.)cashfree\.com$/.test(u.hostname)||/(^|\.)cashfreelink\.com$/.test(u.hostname))?u.href:'';}catch{return '';}};
     const snapshot=row=>{try{return JSON.parse(row.rent_snapshot||'null');}catch{return null;}};
+    const showQr=result=>{
+      if(!/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(result.qr_image||'')||Date.parse(result.expires_at)<=Date.now())throw new Error('QR अमान्य है या समय समाप्त हो गया।');
+      displayedQr={id:result.id,expires_at:result.expires_at};
+      session.innerHTML='<h3>Sandbox UPI QR — वास्तविक भुगतान नहीं</h3><p><strong>'+money(result.amount)+'</strong></p><p>टेस्ट Order: '+escape(result.id)+'</p><p><img id="cf-qr-image" alt="Cashfree sandbox UPI QR" width="260" height="260" style="max-width:100%;height:auto;image-rendering:pixelated;background:white;padding:12px"></p><p>समय सीमा: '+escape(new Date(result.expires_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}))+' IST</p><a id="cf-qr-download" class="button" download="sandbox-upi-qr.png">QR डाउनलोड</a><p>केवल Cashfree Sandbox टेस्ट के लिए; वास्तविक UPI भुगतान न करें।</p>';
+      session.querySelector('#cf-qr-image').src=result.qr_image;session.querySelector('#cf-qr-download').href=result.qr_image;
+    };
     const preview=row=>{
+      displayedQr=null;
       const rent=snapshot(row);if(!rent)return;
       const paid=row.status==='PAID'&&row.simulated_paid_at;
       const msg='SANDBOX — केवल परीक्षण\nप्रिय '+rent.name+', '+(paid?'टेस्ट भुगतान सफल। टेस्ट रसीद: '+row.id:'कुल बकाया '+money(row.amount)+'। टेस्ट भुगतान लिंक: '+safeUrl(row.url))+'\nवास्तविक किराया जमा नहीं हुआ है।';
@@ -1311,17 +1318,22 @@ function render(error = '') {
       if(print)print.onclick=()=>{const w=window.open('','_blank');if(!w){status.textContent='प्रिंट के लिए popup की अनुमति दें।';return;}w.document.title='SANDBOX TEST RECEIPT';const h=w.document.createElement('h2');h.textContent='SANDBOX — वास्तविक रसीद नहीं';w.document.body.append(h);const pre=w.document.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.style.fontFamily='sans-serif';pre.textContent=msg+'\n\n'+rent.items.map(x=>x.market+' / '+x.shop+' | '+x.month+' | '+money(x.amount)).join('\n');w.document.body.append(pre);w.print();};
     };
     const refresh=async()=>{const result=await api('cashfree-sandbox');if(!list.isConnected)return;rows=result.links;
+      if(displayedQr){const row=rows.find(x=>x.id===displayedQr.id);if(Date.parse(displayedQr.expires_at)<=Date.now()||row?.status==='PAID'){displayedQr=null;if(row?.simulated_paid_at)preview(row);else session.textContent=row?.status==='PAID'?'टेस्ट भुगतान सफल — PAID':'QR की समय सीमा समाप्त।';}}
       list.innerHTML=table(['टेस्ट ID / किरायेदार','राशि','स्थिति','लिंक / रसीद'],rows.map(row=>{
         const url=safeUrl(row.url),rent=snapshot(row);
-        return [escape(row.id)+(rent?'<br>'+escape(rent.name):''),money(row.amount),escape(row.status),(url&&row.status!=='PAID'?'<a target="_blank" rel="noopener noreferrer" href="'+escape(url)+'">टेस्ट भुगतान</a> ':'')+'<button type="button" data-cf-status="'+escape(row.id)+'">स्थिति जाँचें</button> '+(rent?'<button type="button" data-cf-preview="'+escape(row.id)+'">'+(row.simulated_paid_at?'टेस्ट रसीद':'WhatsApp ड्राफ्ट')+'</button>':'')];}));
+        return [escape(row.id)+(rent?'<br>'+escape(rent.name):''),money(row.amount),escape(row.status),(url&&row.status!=='PAID'?'<a target="_blank" rel="noopener noreferrer" href="'+escape(url)+'">टेस्ट भुगतान</a> ':'')+'<button type="button" data-cf-status="'+escape(row.id)+'">स्थिति जाँचें</button> '+(row.qr_expires_at&&Date.parse(row.qr_expires_at)>Date.now()&&['ACTIVE','PENDING','NOT_PAID','VERIFY_PENDING'].includes(row.status)?'<button type="button" data-cf-qr="'+escape(row.id)+'">QR देखें</button> ':'')+(rent?'<button type="button" data-cf-preview="'+escape(row.id)+'">'+(row.simulated_paid_at?'टेस्ट रसीद':'WhatsApp ड्राफ्ट')+'</button>':'')];}));
       list.querySelectorAll('[data-cf-status]').forEach(b=>b.onclick=()=>run({action:'status',id:b.dataset.cfStatus}));
+      list.querySelectorAll('[data-cf-qr]').forEach(b=>b.onclick=()=>run({action:'get-qr',id:b.dataset.cfQr}));
       list.querySelectorAll('[data-cf-preview]').forEach(b=>b.onclick=()=>preview(rows.find(row=>row.id===b.dataset.cfPreview)));
     };
-    const run=async data=>{if(busy)return;busy=true;status.textContent='Cashfree से संपर्क…';try{const result=await api('cashfree-sandbox',data);if(!list.isConnected)return;status.textContent='टेस्ट स्थिति: '+(result.status||'OK');if(result.payment_session_id){session.innerHTML='<p><strong>Payment Session ID</strong></p><input readonly id="cf-session-id" value="'+escape(result.payment_session_id)+'"><button type="button" id="cf-copy-session">कॉपी करें</button>';session.querySelector('#cf-copy-session').onclick=async()=>{try{await navigator.clipboard.writeText(result.payment_session_id);}catch{session.querySelector('#cf-session-id').select();}};}await refresh();if(data.action==='create-rent'){const row=rows.find(x=>x.id===result.id);if(row)preview(row);}}catch(e){status.textContent=e.message;}finally{busy=false;}};
+    const run=async data=>{if(busy)return;busy=true;status.textContent='Cashfree से संपर्क…';try{const result=await api('cashfree-sandbox',data);if(!list.isConnected)return;status.textContent=result.qr_error?'QR उपलब्ध नहीं: '+result.qr_error+' — Cashfree S2S अनुमति जाँचें।':'टेस्ट स्थिति: '+(result.status||'OK');if(result.qr_image)showQr(result);if(result.payment_session_id){displayedQr=null;session.innerHTML='<p><strong>Payment Session ID</strong></p><input readonly id="cf-session-id" value="'+escape(result.payment_session_id)+'"><button type="button" id="cf-copy-session">कॉपी करें</button>';session.querySelector('#cf-copy-session').onclick=async()=>{try{await navigator.clipboard.writeText(result.payment_session_id);}catch{session.querySelector('#cf-session-id').select();}};}await refresh();if(data.action==='create-rent'){const row=rows.find(x=>x.id===result.id);if(row)preview(row);}}catch(e){status.textContent=e.message;}finally{busy=false;}};
     root.querySelector('#cf-test-one').onclick=()=>run({action:'create-order',amount:100});
     root.querySelector('#cf-test-ten').onclick=()=>run({action:'create-order',amount:1000});
     root.querySelector('#cf-link-one').onclick=()=>run({action:'create',amount:100});
-    root.querySelector('#cf-rent-create').onclick=()=>{const opt=root.querySelector('#cf-rent-target').selectedOptions[0];if(!opt?.value){status.textContent='किरायेदार चुनें।';return;}const [kind,id]=opt.value.split('/');run({action:'create-rent',kind,id,as_of:ledger.today.slice(0,7),expected_amount:Number(opt.dataset.amount)});};
+    root.querySelector('#cf-qr-one').onclick=()=>run({action:'create-test-qr'});
+    const createRent=action=>{const opt=root.querySelector('#cf-rent-target').selectedOptions[0];if(!opt?.value){status.textContent='किरायेदार चुनें।';return;}const [kind,id]=opt.value.split('/');run({action,kind,id,as_of:ledger.today.slice(0,7),expected_amount:Number(opt.dataset.amount)});};
+    root.querySelector('#cf-rent-create').onclick=()=>createRent('create-rent');
+    root.querySelector('#cf-rent-qr').onclick=()=>createRent('create-rent-qr');
     root.querySelector('#cf-test-refresh').onclick=()=>refresh().catch(e=>status.textContent=e.message);
     refresh().catch(e=>status.textContent=e.message);
     const timer=setInterval(async()=>{if(!list.isConnected){clearInterval(timer);return;}if(busy||document.hidden)return;busy=true;try{const pending=rows.filter(r=>['ACTIVE','PENDING','NOT_PAID','VERIFY_PENDING','PARTIALLY_PAID'].includes(r.status));if(pending.length){const row=pending[cursor++%pending.length];await api('cashfree-sandbox',{action:'status',id:row.id});}await refresh();}catch(e){status.textContent='ऑटो जाँच: '+e.message;}finally{busy=false;}},20000);
