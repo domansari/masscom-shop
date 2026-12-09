@@ -53,12 +53,13 @@ let tenantTab = 'tenants';
 let tenantDueMonth = '';
 let tenantDueRows = [];
 let latestReminderReport = null;
-let receiptDateFilter = '';
+let receiptDateFrom = '';
+let receiptDateTo = '';
 let receiptMonthFilter = '';
-let receiptSortBy = 'date';
 let receiptSortDirection = 'desc';
 let marketFilter = '';
 let tenantListMarket = '';
+let depositMarket = '';
 let rentTenantMarket = '';
 const depositReturnPasswords = new Map();
 const activeMarkets = () => ledger.markets.filter(m=>!m.is_archived);
@@ -1137,10 +1138,12 @@ function render(error = '') {
       escape(shopLabel(shop(l.shop_id))),escape(tenantFor(l)?.name ?? l.tenant),escape(tenantFor(l)?.phone ?? l.phone),money(l.rent),showMonth(l.start_month),
       l.end_month ? showMonth(l.end_month) : 'जारी',tenancyPayments(receiptsByLease.get(l.id) || []),'<a class="button action-details" href="#tenant/'+escape(l.tenant_id)+'">किरायेदार विवरण</a>'
     ]));
-    const depositRecords=ledger.leases.filter(l=>l.deposit>0).map(l=>({l,t:tenantFor(l),s:shop(l.shop_id)}))
+    const depositRecords=ledger.leases.filter(l=>l.deposit>0 && (!depositMarket ||
+      (shop(l.shop_id).market_id || 'unassigned')===depositMarket)).map(l=>({l,t:tenantFor(l),s:shop(l.shop_id)}))
       .sort((a,b)=>(a.t?.name||a.l.tenant).localeCompare(b.t?.name||b.l.tenant,'hi') || (a.s?.code||'').localeCompare(b.s?.code||'','hi',{numeric:true}));
     const heldDeposits=depositRecords.filter(({l})=>!l.deposit_returned_on).reduce((sum,{l})=>sum+l.deposit,0);
-    const depositContent=toolbar('सुरक्षा राशि')+table(['किरायेदार','मार्केट','दुकान संख्या','जमा सुरक्षा राशि','स्थिति',''],depositRecords.map(({l,t,s})=>[
+    const depositMarketPicker = '<label>मार्केट<select id="deposit-market">'+marketOptions(depositMarket,true)+'</select></label>';
+    const depositContent=toolbar('सुरक्षा राशि',depositMarketPicker)+table(['किरायेदार','मार्केट','दुकान संख्या','जमा सुरक्षा राशि','स्थिति',''],depositRecords.map(({l,t,s})=>[
       escape(t?.name||l.tenant),escape(marketOf(s)?.name||'बिना मार्केट'),escape(s?shopNumber(s):'—'),money(l.deposit),
       l.deposit_returned_on?'वापस · '+showDate(l.deposit_returned_on):'जमा',
       action('deposit-details',l.id,'विवरण देखें','details')+' '+(!l.deposit_returned_on?action('edit-deposit',l.id,'सुधारें','edit')+' '+action('return-deposit',l.id,'वापस करें','pay'):'')
@@ -1191,29 +1194,27 @@ function render(error = '') {
         (balance>0?action(tenantFor(l)?.id?'tenant-payment':'opening-payment',tenantFor(l)?.id || l.id,'सभी दुकानों का बकाया जमा करें','pay'):'पूरा जमा')+receiptActionFor(l.id,'opening')
       ]));
   } else if (route === 'receipts') {
-    const receiptMonths = [...new Set(ledger.payments.map(p=>p.month))].sort((a,b)=>
-      (a==='opening'?-1:b==='opening'?1:b.localeCompare(a))
-    );
+    const itemInMarket = item=>inMarket(shop(lease(item.lease_id).shop_id));
+    const matchingReceipts = receiptRows()
+      .filter(p=>p.items.some(itemInMarket))
+      .filter(p=>receiptDateTo
+        ? (!receiptDateFrom || p.paid_on>=receiptDateFrom) && p.paid_on<=receiptDateTo
+        : !receiptDateFrom || p.paid_on===receiptDateFrom);
+    const receiptMonths = [...new Set(matchingReceipts.flatMap(p=>p.items.filter(itemInMarket).map(item=>item.month)))]
+      .sort((a,b)=>a==='opening'?1:b==='opening'?-1:b.localeCompare(a));
+    if (!receiptMonths.includes(receiptMonthFilter)) receiptMonthFilter='';
     const receiptControls = marketPicker()+
-      '<label>जमा तारीख़<input id="receipt-date-filter" type="date" value="'+escape(receiptDateFilter)+'"></label>'+
+      '<label>जमा तारीख़<input id="receipt-date-from" type="date" value="'+escape(receiptDateFrom)+'"></label>'+
+      '<label>तक (वैकल्पिक)<input id="receipt-date-to" type="date" min="'+escape(receiptDateFrom)+'" value="'+escape(receiptDateTo)+'"></label>'+
       '<label>किराये का महीना<select id="receipt-month-filter"><option value="">सभी महीने</option>'+
       receiptMonths.map(value=>'<option value="'+escape(value)+'"'+(receiptMonthFilter===value?' selected':'')+'>'+
         (value==='opening'?'शुरुआती बकाया':showMonth(value))+'</option>').join('')+'</select></label>'+
-      '<label>क्रमबद्ध करें<select id="receipt-sort-by"><option value="date"'+(receiptSortBy==='date'?' selected':'')+'>भुगतान तारीख़</option>'+
-      '<option value="month"'+(receiptSortBy==='month'?' selected':'')+'>किराये का महीना</option></select></label>'+
       '<label>क्रम<select id="receipt-sort-direction"><option value="desc"'+(receiptSortDirection==='desc'?' selected':'')+'>नवीनतम पहले</option>'+
       '<option value="asc"'+(receiptSortDirection==='asc'?' selected':'')+'>पुराने पहले</option></select></label>';
-    const receipts = receiptRows()
-      .filter(p=>p.items.some(item=>inMarket(shop(lease(item.lease_id).shop_id))))
-      .filter(p=>!receiptDateFilter || p.paid_on===receiptDateFilter)
-      .filter(p=>!receiptMonthFilter || p.items.some(item=>item.month===receiptMonthFilter))
-      .sort((a,b)=>{
-        const key = p=>receiptSortBy==='date' ? p.paid_on :
-          p.items.map(item=>item.month==='opening'?'0000-00':item.month).sort()[0] || '';
-        const order = key(a).localeCompare(key(b));
-        return (receiptSortDirection==='asc'?1:-1)*(order || a.paid_on.localeCompare(b.paid_on));
-      });
-    body = toolbar('किराये की रसीदें',receiptControls) + table(['भुगतान की तारीख','दुकान','किरायेदार','किराये का महीना','राशि','भुगतान का तरीका','ट्रांज़ैक्शन आईडी','रसीद नंबर',''],receipts.map(p=>[
+    const receipts = matchingReceipts
+      .filter(p=>!receiptMonthFilter || p.items.some(item=>itemInMarket(item) && item.month===receiptMonthFilter))
+      .sort((a,b)=>receiptSortDirection==='asc' ? a.paid_on.localeCompare(b.paid_on) : b.paid_on.localeCompare(a.paid_on));
+    body = '<h2>किराये की रसीदें</h2><div class="receipt-filters">'+receiptControls+'</div>' + table(['भुगतान की तारीख','दुकान','किरायेदार','किराये का महीना','राशि','भुगतान का तरीका','ट्रांज़ैक्शन आईडी','रसीद नंबर',''],receipts.map(p=>[
       showDate(p.paid_on),[...new Set(p.items.map(item=>escape(shopLabel(shop(lease(item.lease_id).shop_id)))))].join('<br>'),escape(lease(p.lease_id).tenant),
       p.items.map(paymentPeriod).join(' · '),money(p.amount),escape(methods[p.method]),escape(p.transaction_id || '—'),escape(p.receipt_number || '—'),action('edit-receipt',p.id,'रसीद संपादित करें','edit')+' '+action('print',p.id,'रसीद देखें / प्रिंट करें')
     ]));
@@ -1318,20 +1319,30 @@ function render(error = '') {
     document.querySelector('#tenant-list-market')?.focus();
   });
   document.querySelector('#market-filter')?.addEventListener('change',event=>{marketFilter=event.target.value;render();});
-  document.querySelector('#receipt-date-filter')?.addEventListener('change',event=>{
-    receiptDateFilter=event.target.value;
+  document.querySelector('#deposit-market')?.addEventListener('change',event=>{
+    depositMarket=event.target.value;
     render();
-    document.querySelector('#receipt-date-filter')?.focus();
+    document.querySelector('#deposit-market')?.focus();
+  });
+  document.querySelector('#receipt-date-from')?.addEventListener('change',event=>{
+    receiptDateFrom=event.target.value;
+    if (receiptDateTo && receiptDateTo<receiptDateFrom) receiptDateTo='';
+    render();
+    document.querySelector('#receipt-date-from')?.focus();
+  });
+  document.querySelector('#receipt-date-to')?.addEventListener('change',event=>{
+    if (event.target.value && event.target.value<receiptDateFrom) {
+      event.target.value=receiptDateTo;
+      return;
+    }
+    receiptDateTo=event.target.value;
+    render();
+    document.querySelector('#receipt-date-to')?.focus();
   });
   document.querySelector('#receipt-month-filter')?.addEventListener('change',event=>{
     receiptMonthFilter=event.target.value;
     render();
     document.querySelector('#receipt-month-filter')?.focus();
-  });
-  document.querySelector('#receipt-sort-by')?.addEventListener('change',event=>{
-    receiptSortBy=event.target.value;
-    render();
-    document.querySelector('#receipt-sort-by')?.focus();
   });
   document.querySelector('#receipt-sort-direction')?.addEventListener('change',event=>{
     receiptSortDirection=event.target.value;
