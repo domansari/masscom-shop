@@ -989,7 +989,7 @@ function render(error = '') {
       '<p><strong>Sandbox — वास्तविक किराया, बैंक भुगतान या WhatsApp संदेश नहीं।</strong></p>'+
       '<div class="toolbar"><button type="button" id="cf-test-one">₹1 Create Order</button> <button type="button" id="cf-test-ten">₹10 Create Order</button> <button type="button" id="cf-link-one">₹1 टेस्ट लिंक</button> <button type="button" id="cf-test-refresh">रिपोर्ट देखें</button></div>'+
       '<h3>बकाया किराया — टेस्ट लिंक</h3><label>किरायेदार<select id="cf-rent-target"><option value="">चुनें</option>'+due.map(row=>'<option value="'+escape((row.id?'tenant/':'lease/')+(row.id||row.leaseId))+'" data-amount="'+row.total+'">'+escape(row.name)+' — '+money(row.total)+'</option>').join('')+'</select></label>'+
-      '<button type="button" id="cf-rent-create">पूरे बकाये का टेस्ट लिंक बनाएँ</button><p>Cashfree checkout में उपलब्ध UPI विकल्प से टेस्ट करें। यह पेज खुला रहने पर हर 20 सेकंड में स्थिति जाँची जाएगी।</p>'+
+      '<button type="button" id="cf-rent-create">पूरे बकाये का टेस्ट लिंक बनाएँ</button><p>Cashfree checkout में उपलब्ध UPI विकल्प से टेस्ट करें। यह पेज सामने खुला रहने पर हर 20 सेकंड में एक लंबित टेस्ट भुगतान की स्थिति जाँची जाएगी।</p>'+
       '<p id="cf-test-status" role="status"></p><div id="cf-order-session"></div><div id="cf-test-links"></div>';
   } else if (route.startsWith('deposit-return/')) {
     const id=route.slice('deposit-return/'.length);
@@ -1303,12 +1303,12 @@ function render(error = '') {
     const preview=row=>{
       const rent=snapshot(row);if(!rent)return;
       const paid=row.status==='PAID'&&row.simulated_paid_at;
-      const msg='SANDBOX — केवल परीक्षण\\nप्रिय '+rent.name+', '+(paid?'टेस्ट भुगतान सफल। टेस्ट रसीद: '+row.id:'कुल बकाया '+money(row.amount)+'। टेस्ट भुगतान लिंक: '+safeUrl(row.url))+'\\nवास्तविक किराया जमा नहीं हुआ है।';
+      const msg='SANDBOX — केवल परीक्षण\nप्रिय '+rent.name+', '+(paid?'टेस्ट भुगतान सफल। टेस्ट रसीद: '+row.id:'कुल बकाया '+money(row.amount)+'। टेस्ट भुगतान लिंक: '+safeUrl(row.url))+'\nवास्तविक किराया जमा नहीं हुआ है।';
       session.innerHTML='<h3>'+(paid?'टेस्ट रसीद — वास्तविक रसीद नहीं':'टेस्ट भुगतान संदेश')+'</h3><p>'+escape(rent.name)+' · '+money(row.amount)+'</p>'+table(['मार्केट / दुकान','माह','राशि'],rent.items.map(x=>[escape(x.market+' / '+x.shop),escape(x.month==='opening'?'शुरुआती बकाया':showMonth(x.month)),money(x.amount)]))+
       '<p>टेस्ट ID: '+escape(row.id)+'</p>'+(paid?'<p>सत्यापित टेस्ट भुगतान: '+escape(row.simulated_paid_at)+'</p>':'')+'<label>WhatsApp ड्राफ्ट<textarea readonly id="cf-wa-draft">'+escape(msg)+'</textarea></label><button type="button" id="cf-copy-draft">संदेश कॉपी करें</button> '+(paid?'<button type="button" id="cf-print-test">टेस्ट रसीद PDF / प्रिंट</button>':'');
       session.querySelector('#cf-copy-draft').onclick=async()=>{try{await navigator.clipboard.writeText(msg);status.textContent='टेस्ट ड्राफ्ट कॉपी हुआ; कोई संदेश नहीं भेजा गया।';}catch{session.querySelector('#cf-wa-draft').select();}};
       const print=session.querySelector('#cf-print-test');
-      if(print)print.onclick=()=>{const w=window.open('','_blank');if(!w){status.textContent='प्रिंट के लिए popup की अनुमति दें।';return;}w.document.title='SANDBOX TEST RECEIPT';const h=w.document.createElement('h2');h.textContent='SANDBOX — वास्तविक रसीद नहीं';w.document.body.append(h);const pre=w.document.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.style.fontFamily='sans-serif';pre.textContent=msg+'\\n\\n'+rent.items.map(x=>x.market+' / '+x.shop+' | '+x.month+' | '+money(x.amount)).join('\\n');w.document.body.append(pre);w.print();};
+      if(print)print.onclick=()=>{const w=window.open('','_blank');if(!w){status.textContent='प्रिंट के लिए popup की अनुमति दें।';return;}w.document.title='SANDBOX TEST RECEIPT';const h=w.document.createElement('h2');h.textContent='SANDBOX — वास्तविक रसीद नहीं';w.document.body.append(h);const pre=w.document.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.style.fontFamily='sans-serif';pre.textContent=msg+'\n\n'+rent.items.map(x=>x.market+' / '+x.shop+' | '+x.month+' | '+money(x.amount)).join('\n');w.document.body.append(pre);w.print();};
     };
     const refresh=async()=>{const result=await api('cashfree-sandbox');if(!list.isConnected)return;rows=result.links;
       list.innerHTML=table(['टेस्ट ID / किरायेदार','राशि','स्थिति','लिंक / रसीद'],rows.map(row=>{
