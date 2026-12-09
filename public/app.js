@@ -1303,8 +1303,11 @@ function render(error = '') {
     const showQr=result=>{
       if(!/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(result.qr_image||'')||Date.parse(result.expires_at)<=Date.now())throw new Error('QR अमान्य है या समय समाप्त हो गया।');
       displayedQr={id:result.id,expires_at:result.expires_at};
-      session.innerHTML='<h3>Sandbox UPI QR — वास्तविक भुगतान नहीं</h3><p><strong>'+money(result.amount)+'</strong></p><p>टेस्ट Order: '+escape(result.id)+'</p><p><img id="cf-qr-image" alt="Cashfree sandbox UPI QR" width="260" height="260" style="max-width:100%;height:auto;image-rendering:pixelated;background:white;padding:12px"></p><p>स्क्रीन पर दिखाने की सीमा: '+escape(new Date(result.expires_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}))+' IST (Cashfree की वास्तविक वैधता अलग हो सकती है)</p><a id="cf-qr-download" class="button" download="sandbox-upi-qr.png">QR डाउनलोड</a><p>केवल Cashfree Sandbox टेस्ट के लिए; वास्तविक UPI भुगतान न करें।</p>';
-      session.querySelector('#cf-qr-image').src=result.qr_image;session.querySelector('#cf-qr-download').href=result.qr_image;
+      session.innerHTML='<h3>Sandbox UPI QR — वास्तविक भुगतान नहीं</h3><p><strong>'+money(result.amount)+'</strong></p><p>टेस्ट Order: '+escape(result.id)+'</p><p><img id="cf-qr-image" alt="Cashfree sandbox UPI QR" width="260" height="260" class="cashfree-qr-image"></p><p>स्क्रीन पर दिखाने की सीमा: '+escape(new Date(result.expires_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}))+' IST (Cashfree की वास्तविक वैधता अलग हो सकती है)</p><a id="cf-qr-download" class="button" download="sandbox-upi-qr.png">QR डाउनलोड</a><p>केवल Cashfree Sandbox टेस्ट के लिए; वास्तविक UPI भुगतान न करें।</p>';
+      const qrUrl='/api/cashfree-sandbox?qr_image='+encodeURIComponent(result.id);
+      const qrElement=session.querySelector('#cf-qr-image');
+      qrElement.onerror=()=>{if(qrElement.isConnected)status.textContent='QR चित्र लोड नहीं हुआ। समय सीमा और लॉगिन जाँचें, या QR डाउनलोड करें।';};
+      qrElement.src=qrUrl;session.querySelector('#cf-qr-download').href=result.qr_image;
     };
     const preview=row=>{
       displayedQr=null;

@@ -484,3 +484,5 @@ dialog:has(#receipt-edit-items){width:min(700px,calc(100% - 24px));max-height:90
 }
 
 #connection-status{max-width:72rem;margin:1rem auto;padding:.75rem 1rem;background:#fff3cd;color:#4b3200;border:1px solid #d4a839;border-radius:.5rem}
+
+.cashfree-qr-image{display:block;width:260px;max-width:100%;height:auto;image-rendering:pixelated;background:#fff;padding:12px;box-sizing:border-box}
