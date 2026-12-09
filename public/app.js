@@ -1574,6 +1574,7 @@ root.addEventListener('click',async event=>{
     const populate = ()=>{
       const allocation = lease(picker.value);
       for (const field of ['rent','opening','deposit']) form.elements.namedItem(field).value=allocation[field]/100;
+      form.elements.namedItem('deposit').readOnly=Boolean(allocation.deposit_method||allocation.deposit_returned_on);
       const availableShops = activeShops().filter(s=>(!s.is_blocked || s.id===allocation.shop_id) && !ledger.leases.some(other=>
         other.id!==allocation.id && other.shop_id===s.id &&
         (!other.end_month || other.end_month>=allocation.start_month)));
@@ -1586,6 +1587,7 @@ root.addEventListener('click',async event=>{
     populate();
   }
   if (name==='lease') {
+    let allocationTenant;
     const options=activeShops().filter(s=>!s.is_blocked && !ledger.leases.some(l=>l.shop_id===s.id&&!l.end_month));
     const tenantOptions = tenants=>'<option value="">किरायेदार चुनें</option>'+
       tenants.map(t=>'<option value="'+escape(t.id)+'">'+escape(t.name+(t.phone?' · '+formatMobile(t.phone):''))+'</option>').join('');
@@ -1606,8 +1608,9 @@ root.addEventListener('click',async event=>{
       'leases',d=>{
       const shop_ids = Object.keys(d).filter(key=>key.startsWith('shop_')).map(key=>key.slice(5));
       if (!shop_ids.length) throw new Error('कम से कम एक दुकान चुनें।');
+      allocationTenant=d.tenant_id;
       return {shop_ids,tenant_id:d.tenant_id,start_month:d.start_month,rent:minor(d.rent),opening:minor(d.opening),deposit:minor(d.deposit)};
-    });
+    },'सेव करें',()=>{if(allocationTenant)location.hash='tenant/'+encodeURIComponent(allocationTenant);});
     const tenantMarket = modal.querySelector('[name="tenant_market"]');
     const tenantSelect = modal.querySelector('[name="tenant_id"]');
     if (id) tenantSelect.value=id;
