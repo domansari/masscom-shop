@@ -787,8 +787,6 @@ function shopBackupPanel() {
     '<p id="shop-backup-status" role="status"></p><div class="shop-backup-grid">'+
     '<section class="metric"><h3>PC बैकअप</h3><p>दुकान किराया और बाज़ार रजिस्टर का पूरा बैकअप।</p>'+
     '<button type="button" id="shop-export">पूरा JSON डाउनलोड</button> <button type="button" id="shop-restore">PC से रिस्टोर</button></section>'+
-    '<section class="metric"><h3>किराया रसीद का नमूना</h3><p>लोगो और हस्ताक्षर वाली WebP फ़ाइल।</p>'+
-    '<button type="button" id="rent-artwork-upload">रसीद का नमूना अपलोड करें</button></section>'+
     '<section class="metric"><h3>Google Drive</h3><div id="shop-drive-controls"><p>कनेक्शन जाँच रहे हैं…</p></div></section>'+
     '<section class="metric"><h3>बाज़ार शीट</h3><p>'+bazaarDateLabel(from)+' – '+bazaarDateLabel(to)+'</p>'+
     '<button type="button" id="bazaar-csv">शीट का CSV</button> <button type="button" id="bazaar-template">CSV टेम्पलेट</button>'+
@@ -828,19 +826,6 @@ async function bindShopBackup() {
     const message=document.querySelector('#shop-backup-status');
     if (message) message.textContent='पूरा बैकअप रिस्टोर हो गया।';
   };
-  run('#rent-artwork-upload',()=>{
-    dialog('रसीद का नमूना','<label>WebP फ़ाइल<input type="file" name="file" accept="image/webp,.webp" required></label>',
-      'rent-receipt-artwork',async ({file})=>{
-        if (!file.size || file.size>135000) throw new Error('135 KB तक की WebP रसीद फ़ाइल चुनें।');
-        const bytes=new Uint8Array(await file.arrayBuffer());
-        let raw='';
-        for (let i=0;i<bytes.length;i+=8192) raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
-        return {image:btoa(raw)};
-      },'नमूना सेव करें',()=>{
-        const message=document.querySelector('#shop-backup-status');
-        if (message) message.textContent='रसीद का नमूना सेव हो गया।';
-      });
-  });
   run('#shop-export',async ()=>{
     const backup=await api('shop-backup?action=export');
     downloadBazaarFile(JSON.stringify(backup),'application/json','json','masscom-shop-backup');
