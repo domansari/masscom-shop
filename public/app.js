@@ -983,7 +983,12 @@ function render(error = '') {
   const current = ledger.today.slice(0,7);
   const isOccupied = l => l.start_month<=current && (!l.end_month || l.end_month>current);
   const occupied = id => ledger.leases.some(l=>l.shop_id===id && isOccupied(l));
-  if (route.startsWith('deposit-return/')) {
+  if (route==='cashfree-test') {
+    body=toolbar('Cashfree Test Payment')+
+      '<p><strong>Sandbox — वास्तविक किराया या बैंक भुगतान नहीं।</strong></p>'+
+      '<div class="toolbar"><button type="button" id="cf-test-one">₹1 टेस्ट लिंक</button> <button type="button" id="cf-test-ten">₹10 टेस्ट लिंक</button> <button type="button" id="cf-test-refresh">रिपोर्ट देखें</button></div>'+
+      '<p id="cf-test-status" role="status"></p><div id="cf-test-links"></div>';
+  } else if (route.startsWith('deposit-return/')) {
     const id=route.slice('deposit-return/'.length);
     const l=lease(id);
     if (!l || !l.deposit || l.deposit_returned_on) body='<p>यह सुरक्षा राशि वापसी के लिए उपलब्ध नहीं है।</p><a class="button" href="#tenants/deposits">← सुरक्षा राशि सूची</a>';
@@ -1264,7 +1269,7 @@ function render(error = '') {
     const cards = [['किरायेदार प्रबंधन','किरायेदार जोड़ें, आवंटन करें, संदेश भेजें','♙','tenants'],
       ['मासिक किराया','किराया जमा करें और बकाया देखें','₹','rent'],['किराये की रसीदें','भुगतान देखें और रसीद प्रिंट करें','▤','receipts']];
     root.innerHTML = dashboardHero('दुकान किराया प्रबंधन')+
-      '<section class="panel">'+toolbar('किराये का सारांश','<a href="#rent" class="button action-pay">किराया जमा करें</a>'+shopBackupLink())+'<div class="metrics">'+
+      '<section class="panel">'+toolbar('किराये का सारांश','<a href="#rent" class="button action-pay">किराया जमा करें</a> <a class="button" href="#cashfree-test">Cashfree Test</a>'+shopBackupLink())+'<div class="metrics">'+
       renderMetrics(metrics)+'</div></section>'+
       '<div class="rent-charts">'+charts+'</div>'+
       '<div class="grid dashboard-grid"><section class="card"><span class="icon" aria-hidden="true">▦</span><h2>मार्केट और दुकानें</h2>'+
@@ -1287,6 +1292,19 @@ function render(error = '') {
       '<div id="bazaar-quick-summary">'+bazaarSummaryContent(bazaarSummary,bazaarRange??defaultBazaarRange())+'</div></section>'
     : '<div class="toolbar"><a class="button" href="#dashboard">← डैशबोर्ड</a></div>';
   root.innerHTML = pageHeader+(isMarketPage ? body : '<section class="panel">'+body+'</section>');
+  if(route==='cashfree-test'){
+    const status=root.querySelector('#cf-test-status'), list=root.querySelector('#cf-test-links');
+    const refresh=async()=>{try{const result=await api('cashfree-sandbox');if(!list.isConnected)return;
+      list.innerHTML=table(['टेस्ट ID','राशि','स्थिति','लिंक'],result.links.map(row=>{
+        let url='';try{const u=new URL(row.url);if(u.protocol==='https:'&&(/(^|\\.)cashfree\\.com$/.test(u.hostname)||/(^|\\.)cashfreelink\\.com$/.test(u.hostname)))url=u.href;}catch{}
+        return [escape(row.id),money(row.amount),escape(row.status),(url?'<a target="_blank" rel="noopener noreferrer" href="'+escape(url)+'">टेस्ट भुगतान</a> ':'')+'<button type="button" data-cf-status="'+escape(row.id)+'">स्थिति जाँचें</button>'];}));
+      list.querySelectorAll('[data-cf-status]').forEach(b=>b.onclick=()=>run({action:'status',id:b.dataset.cfStatus}));
+      }catch(e){status.textContent=e.message;}};
+    const run=async data=>{const buttons=[...root.querySelectorAll('#cf-test-one,#cf-test-ten,#cf-test-refresh,[data-cf-status]')];buttons.forEach(b=>b.disabled=true);status.textContent='Cashfree से संपर्क…';try{const result=await api('cashfree-sandbox',data);status.textContent='टेस्ट स्थिति: '+(result.status||'OK');await refresh();}catch(e){status.textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}};
+    root.querySelector('#cf-test-one').onclick=()=>run({action:'create',amount:100});
+    root.querySelector('#cf-test-ten').onclick=()=>run({action:'create',amount:1000});
+    root.querySelector('#cf-test-refresh').onclick=refresh;refresh();
+  }
   if (route==='markets') bindBazaarRegister();
   if (isMarketPage) startDashboardClock();
   document.querySelector('#deposit-return-auth')?.addEventListener('submit',event=>submit(event,async ({password})=>{
