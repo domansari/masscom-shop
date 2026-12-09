@@ -550,7 +550,7 @@ export async function onRequest({request,env}) {
         return send({error:'रसीद नंबर, राशि, तारीख, भुगतान माध्यम और आवश्यक रेफरेंस सही दर्ज करें।'},400);
       const existing=await db.prepare('SELECT * FROM leases WHERE id=?').bind(leaseId).first();
       if (!existing) return send({error:'आवंटन नहीं मिला।'},404);
-      if ((existing.deposit_returned_on || existing.end_month) && amount!==existing.deposit)
+      if ((existing.deposit_returned_on || existing.end_month || (existing.deposit>0&&!existing.deposit_method)) && amount!==existing.deposit)
         return send({error:'बंद या वापस की गई सुरक्षा राशि की रकम नहीं बदली जा सकती।'},409);
       if (String(data.revision||'')!==String(existing.deposit_receipt_edited_at||'') || data.previous_deposit!==existing.deposit)
         return send({error:'रिकॉर्ड बदल गया है। दोबारा खोलें।'},409);
