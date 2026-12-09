@@ -1,3 +1,4 @@
+import {sandboxRoute,sandboxWebhook} from '../../lib/cashfree-sandbox.js';
 import {ensureBackupTables,ensureReceiptArtwork,ensureReceiptEditColumns,ensureDepositReceiptColumns,depositCancellationSql,shopBackupRoute,shopDriveCallback} from '../../lib/shop-backup.js';
 const sessionCookie = 'shop_session';
 const day = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata'}).format(new Date());
@@ -395,6 +396,7 @@ export async function onRequest({request,env}) {
   const route = url.pathname.slice(5);
   const method = request.method;
   const db = env.SHOP_DB;
+  if (route==='cashfree-sandbox-webhook') return sandboxWebhook(db,env,request);
   if (route==='whatsapp-webhook') {
     if (method==='GET') {
       const mode=url.searchParams.get('hub.mode')||'';
@@ -541,6 +543,7 @@ export async function onRequest({request,env}) {
     if (!id || !await db.prepare('SELECT id FROM sessions WHERE id=? AND expires>?').bind(id,Date.now()).first()) {
       return send({error:'कृपया लॉगिन करें।'},401);
     }
+    if (route==='cashfree-sandbox') return sandboxRoute(db,env,request,data);
     if (['ledger','save-deposit-receipt','send-deposit-receipt','edit-allocation','edit-deposit','leases'].includes(route)) await ensureDepositReceiptColumns(db);
     if (['ledger','save-deposit-receipt','edit-deposit','return-deposit'].includes(route)) await db.prepare(depositCancellationSql).run();
     if (method==='POST' && route==='save-deposit-receipt') {
