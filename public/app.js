@@ -1053,7 +1053,7 @@ function render(error = '') {
         ? '<a class="button action-details" href="#tenant/'+escape(tenant.id)+'/shops">'+tenantName+'</a>'
         : tenantName;
       const paymentLease = currentLease || nextLease;
-      const pay = paymentLease ? ' '+action(tenant?.id?'tenant-payment':'payment',tenant?.id || paymentLease.id,'सभी दुकानों का किराया जमा करें','pay') : '';
+      const pay = paymentLease ? ' '+action(tenant?.id?'tenant-payment':'payment',tenant?.id || paymentLease.id,'किराया जमा करें','pay') : '';
       const currentRent = currentLease ? currentRentByLease.get(currentLease.id) : null;
       const paidStatus = currentRent
         ? (currentRent.balance<=0?'पूरा जमा':money(currentRent.paid)+' जमा · '+money(Math.max(0,currentRent.balance))+' बाकी')
@@ -1134,7 +1134,7 @@ function render(error = '') {
         const currentLease = allocations.find(isOccupied) || allocations[0];
         const hasActiveLease = ledger.leases.some(l=>l.tenant_id===t.id && (!l.end_month || l.end_month>=current));
         const pay = t.is_active && currentLease
-          ? action('tenant-payment',t.id,'सभी दुकानों का किराया जमा करें','pay') : '';
+          ? action('tenant-payment',t.id,'किराया जमा करें','pay') : '';
         const statusAction = t.is_active
           ? (hasActiveLease ? '' : action('tenant-status',t.id,'निष्क्रिय करें','edit'))
           : action('tenant-status',t.id,'सक्रिय करें','assign') +
@@ -1206,7 +1206,7 @@ function render(error = '') {
       '<hr>'+toolbar('मासिक किराया','<label>किराये का महीना<select id="month">'+monthOptions+'</select></label>') +
       table(['दुकान','किरायेदार','किराया','जमा','बाकी',''],rentRows(month).filter(({l})=>inRentShop(l)).map(({l,paid,balance})=>[
         escape(shopLabel(shop(l.shop_id))),escape(tenantFor(l)?.name ?? l.tenant),money(l.rent),money(paid),money(balance),
-        (balance>0?action(tenantFor(l)?.id?'tenant-payment':'payment',tenantFor(l)?.id || l.id,'सभी दुकानों का किराया जमा करें','pay'):'पूरा जमा '+action(tenantFor(l)?.id?'tenant-payment':'payment',tenantFor(l)?.id || l.id,'अन्य माह जमा करें','pay'))+receiptActionFor(l.id,month)
+        (balance>0?action(tenantFor(l)?.id?'tenant-payment':'payment',tenantFor(l)?.id || l.id,'किराया जमा करें','pay'):'पूरा जमा '+action(tenantFor(l)?.id?'tenant-payment':'payment',tenantFor(l)?.id || l.id,'अन्य माह जमा करें','pay'))+receiptActionFor(l.id,month)
       ]));
     body += toolbar('शुरुआती बकाया') + table(['दुकान','किरायेदार','शुरुआत में दर्ज रकम','जमा','अब बाकी',''],
       openingRows().filter(({l})=>inRentShop(l)).map(({l,paid,balance})=>[
@@ -2125,7 +2125,7 @@ function openTenantPayment(name,id,shopId='') {
     '<p id="payment-fill-status" role="status"></p>';
   const paymentId=crypto.randomUUID();
   const tenant = combined ? ledger.tenants.find(t=>t.id===id) : tenantFor(leases[0]);
-  dialog(combined && !shopId?'सभी आवंटित दुकानों का किराया जमा करें':'किराया जमा करें','<p>'+escape(tenant?.name ?? leases[0].tenant)+'</p>'+
+  dialog('किराया जमा करें','<p>'+escape(tenant?.name ?? leases[0].tenant)+'</p>'+
     quickFill+'<div id="payment-period-fields" hidden>'+periodFields+'</div>'+
     '<p>कुल भुगतान <strong id="payment-total"></strong></p>'+
     '<label>रसीद नंबर<input name="receipt_number" maxlength="60" required></label>'+
