@@ -28,11 +28,9 @@ Open the gear beside the bazaar summary. PC backups contain both the rent ledger
 
 To enable Google Drive, enable Drive API in Google Cloud and create a Web OAuth client with redirect URI `https://shop.masscom.co.in/api/shop-drive-callback`. On Cloudflare Pages Production add `SHOP_DRIVE_CLIENT_ID`, `SHOP_DRIVE_CLIENT_SECRET` and `SHOP_DRIVE_TOKEN_KEY`. Store the client secret and a durable random encryption key of at least 32 characters as secrets. Redeploy, then open the backup tab and connect Google Drive. Shop keeps its backups in the Google Drive application data folder.
 
-## Windows offline
+## Online access
 
-Install Masscom Shop on Windows x64 and launch it from the Start menu. On first launch, choose a local admin password. The app opens at `http://127.0.0.1:35071` and stores the ledger in `%LOCALAPPDATA%\MasscomShop\data\shop.sqlite`. Download a full PC backup from the cloud app and restore it in the Windows app to start with existing business records.
-
-Use **Synchronize** in the Windows backup tab and enter the two admin passwords. On first sync, matching ledgers link immediately. If they differ, back up the PC and explicitly select the initial online-to-PC transfer. Later sync transfers changes in either direction if only one side has changed. If both sides have changed, sync stops and preserves both copies. PC backup files can also transfer a full snapshot. A full restore replaces the destination ledger. Google Drive and outbound WhatsApp or email operations are available on the online app. The desktop installer is produced by the Windows workflow.
+Shop requires an internet connection. The website and the Android launcher use the online ledger. Existing Windows installations keep their own local SQLite data and can export a PC backup for recovery. Automatic sync with the online ledger has been retired.
 
 ## WhatsApp rent receipts
 

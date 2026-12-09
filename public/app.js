@@ -80,57 +80,35 @@ const action = (name,id,label,variant='') => '<button type="button" class="actio
 const dateFormat = new Intl.DateTimeFormat('hi-IN',{timeZone:'Asia/Kolkata',dateStyle:'full'});
 const clockFormat = new Intl.DateTimeFormat('hi-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',numberingSystem:'latn'});
 
-const mobileShop=/Android/i.test(navigator.userAgent) && location.protocol==='https:' &&
-  'serviceWorker' in navigator && 'caches' in window;
-const mobileCache='shop-mobile-private-v1';
-const mobileOfflineEnabled=()=>mobileShop && localStorage.getItem(mobileCache)==='1';
-let mobileSnapshot=false;
+const internetMessage='इंटरनेट कनेक्शन नहीं है। कृपया इंटरनेट से जुड़ें।';
+const connectionStatus=document.querySelector('#connection-status');
+const legacyMobileCache='shop-mobile-private-v1';
+const legacyLogoutKey=legacyMobileCache+'-logout';
 
-async function mobileShopRequest(route,data) {
-  const url='/api/'+route;
-  const cacheable=data===undefined && (route==='ledger'||route.startsWith('bazaar-register?'));
-  if (data!==undefined && mobileSnapshot && route!=='logout') {
-    throw new Error('ऑफलाइन में रिकॉर्ड देख सकते हैं। बदलाव सेव करने के लिए पहले इंटरनेट जोड़कर ऑनलाइन अपडेट करें।');
-  }
+function updateConnectionStatus() {
+  connectionStatus.hidden=navigator.onLine;
+}
+
+async function clearLegacyMobileCache() {
+  try { localStorage.removeItem(legacyMobileCache); } catch {}
+  if ('caches' in window) await caches.delete(legacyMobileCache);
+}
+
+function hasLegacyLogout() {
+  try { return localStorage.getItem(legacyLogoutKey)==='1'; }
+  catch { return false; }
+}
+
+async function api(route,data) {
+  if (!navigator.onLine) throw new Error(internetMessage);
   let response;
   try {
-    response=await fetch(url,data===undefined ? {} : {
-      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
+    response=await fetch('/api/'+route, data===undefined ? {cache:'no-store'} : {
+      cache:'no-store',method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
     });
-  } catch(error) {
-    if (cacheable && mobileOfflineEnabled()) {
-      const cached=await (await caches.open(mobileCache)).match(url);
-      if (cached) {
-        if (route==='ledger')mobileSnapshot=true;
-        return cached;
-      }
-      throw new Error('इस जानकारी की ऑफलाइन कॉपी उपलब्ध नहीं है। इंटरनेट के साथ ऐप खोलकर अपडेट करें।');
-    }
-    throw error;
+  } catch {
+    throw new Error(navigator.onLine ? 'Shop सर्वर से संपर्क नहीं हो सका। इंटरनेट जाँचकर फिर कोशिश करें।' : internetMessage);
   }
-  if (route==='ledger' && response.ok)mobileSnapshot=false;
-  if (mobileShop && (response.status===401 || route==='logout' && response.ok)) {
-    await caches.delete(mobileCache);
-  } else if (cacheable && response.ok && mobileOfflineEnabled()) {
-    await (await caches.open(mobileCache)).put(url,response.clone()).catch(()=>{});
-  }
-  return response;
-}
-async function prepareMobileShop() {
-  await navigator.serviceWorker.register('/shop-mobile-sw.js');
-  await navigator.serviceWorker.ready;
-  localStorage.setItem(mobileCache,'1');
-  await api('ledger');
-  const range=defaultBazaarRange();
-  const register='bazaar-register?'+new URLSearchParams(range);
-  await api(register);
-  const cache=await caches.open(mobileCache);
-  if(!await cache.match('/api/ledger') || !await cache.match('/api/'+register)) {
-    throw new Error('ऑफलाइन कॉपी सेव नहीं हुई। फ़ोन की स्टोरेज जाँचकर फिर कोशिश करें।');
-  }
-}
-async function api(route,data) {
-  const response = await mobileShopRequest(route,data);
   const raw = await response.text();
   let result = {};
   if (raw) {
@@ -147,17 +125,17 @@ async function api(route,data) {
 }
 async function load() {
   try {
-    if (mobileShop && localStorage.getItem(mobileCache+'-logout')==='1') {
+    if (hasLegacyLogout()) {
       try {await api('logout',{});}
       catch(error) {if(error.status!==401)throw error;}
-      localStorage.removeItem(mobileCache+'-logout');
+      localStorage.removeItem(legacyLogoutKey);
     }
     ledger = await api('ledger');
     month ??= ledger.today.slice(0,7);
     render();
   } catch (error) {
     ledger = null;
-    render(error.status === 401 ? '' : (error instanceof TypeError ? 'इंटरनेट कनेक्शन जाँचकर फिर कोशिश करें।' : error.message));
+    render(error.status === 401 || !navigator.onLine ? '' : error.message);
   }
 }
 function rentRows(selected) {
@@ -753,9 +731,6 @@ function bindBazaarRegister() {
     event.preventDefault();
     if (await saveChanges()) location.hash='shop-backup';
   });
-  if (shopIsOffline) document.querySelector('#shop-sync').onclick=async ()=>{
-    if (await saveChanges()) openShopSync();
-  };
   panel.addEventListener('input',event=>{
     if (event.target.matches('[data-bazaar-date]')) updateBazaarTotals(panel);
   });
@@ -804,18 +779,12 @@ function bindBazaarRegister() {
 function shopBackupLink() {
   return ' <a class="button" id="bazaar-backup-tab" href="#shop-backup" title="बैकअप और रिस्टोर" aria-label="बैकअप और रिस्टोर">⚙</a>';
 }
-const shopIsOffline=['localhost','127.0.0.1'].includes(location.hostname);
-const shopOfflineUrl='http://localhost:35071/';
 function shopBackupPanel() {
-  const offline=shopIsOffline;
   const from=(bazaarRange??defaultBazaarRange()).from;
   const to=(bazaarRange??defaultBazaarRange()).to;
   return '<section class="panel shop-backup-panel"><div class="toolbar"><h2>बैकअप और रिस्टोर</h2>'+
     '<nav><a class="button" href="#markets">बाज़ार रजिस्टर</a> <a class="button" href="#bazaar-summary">वसूली सारांश</a></nav></div>'+
     '<p id="shop-backup-status" role="status"></p><div class="shop-backup-grid">'+
-    (mobileShop?'<section class="metric"><h3>मोबाइल ऑफलाइन कॉपी</h3><p>इस फ़ोन पर पिछली कॉपी देखकर काम की जानकारी निकाल सकते हैं। बदलाव सेव करने के लिए इंटरनेट चाहिए।</p>'+
-      '<button id="shop-mobile-save" type="button">ऑफलाइन कॉपी तैयार / अपडेट करें</button> '+
-      (mobileOfflineEnabled()?'<button id="shop-mobile-clear" type="button">ऑफलाइन कॉपी हटाएँ</button>':'')+'</section>':'')+
     '<section class="metric"><h3>PC बैकअप</h3><p>दुकान किराया और बाज़ार रजिस्टर का पूरा बैकअप।</p>'+
     '<button type="button" id="shop-export">पूरा JSON डाउनलोड</button> <button type="button" id="shop-restore">PC से रिस्टोर</button></section>'+
     '<section class="metric"><h3>किराया रसीद का नमूना</h3><p>लोगो और हस्ताक्षर वाली WebP फ़ाइल।</p>'+
@@ -824,13 +793,7 @@ function shopBackupPanel() {
     '<section class="metric"><h3>बाज़ार शीट</h3><p>'+bazaarDateLabel(from)+' – '+bazaarDateLabel(to)+'</p>'+
     '<button type="button" id="bazaar-csv">शीट का CSV</button> <button type="button" id="bazaar-template">CSV टेम्पलेट</button>'+
     ' <button type="button" id="bazaar-export">बाज़ार JSON</button> <button type="button" id="bazaar-import">CSV / JSON इम्पोर्ट</button>'+
-    '<p id="bazaar-backup-status" role="status"></p></section>'+
-    '<section class="metric"><h3>Windows ऑफलाइन</h3>'+
-    (offline?'<p>यह रजिस्टर इस PC पर सेव हो रहा है। सिंक के लिए ऊपर वाला बटन दबाएँ।</p>':
-      '<p>पहली बार Windows Setup इंस्टॉल करें। पुराने रिकॉर्ड लाने के लिए पूरा PC बैकअप ऑफलाइन ऐप में रिस्टोर करें।</p>'+
-      '<a class="button" href="https://github.com/domansari/masscom-shop/releases/latest/download/Masscom-Shop-Offline-Setup.zip">Windows Setup डाउनलोड</a> '+
-      '<p>सिंक Windows ऐप के बैकअप टैब से शुरू करें।</p>')+
-    '</section></div></section>';
+    '<p id="bazaar-backup-status" role="status"></p></section></div></section>';
 }
 function shopBackupDialog(title,description,file,action,label) {
   modal.classList.add('shop-backup-dialog');
@@ -843,69 +806,11 @@ function shopBackupDialog(title,description,file,action,label) {
   modal.querySelector('form').onsubmit=event=>submit(event,action);
   modal.showModal();
 }
-let shopSyncNotice='';
-function openShopSync() {
-    modal.innerHTML='<h2>ऑनलाइन और PC सिंक्रोनाइज़ करें</h2><form>'+
-      '<p>दोनों ऐप के एडमिन पासवर्ड भरें। पहली बार ऑनलाइन रिकॉर्ड PC पर लाने से पहले PC का बैकअप डाउनलोड कर लें।</p>'+
-      '<label>PC एडमिन पासवर्ड<input name="password" type="password" minlength="8" maxlength="20" required></label>'+
-      '<label>ऑनलाइन एडमिन पासवर्ड<input name="onlinePassword" type="password" minlength="8" maxlength="20" required></label>'+
-      '<label>सिंक का तरीका<select name="syncMode">'+
-      '<option value="sync">ऑनलाइन और PC की सामान्य सिंक</option>'+
-      '<option value="bazaar">PC में सिर्फ़ छूटी बाज़ार एंट्रियाँ जोड़ें</option>'+
-      '<option value="first">पहली पूरी सिंक: PC रिकॉर्ड ऑनलाइन से बदलें</option></select></label>'+
-      '<p class="error" role="alert"></p><div class="toolbar"><button type="button">रद्द करें</button>'+
-      '<button type="submit" class="primary">सिंक करें</button></div></form>';
-    modal.querySelector('button[type=button]').onclick=()=>modal.close();
-    modal.querySelector('form').onsubmit=event=>submit(event,async ({password,onlinePassword,syncMode})=>{
-      if (syncMode==='first' && !window.confirm('ऑनलाइन रिकॉर्ड PC के मौजूदा रिकॉर्ड की जगह लेंगे। जारी रखें?')) return;
-      const result=await api('shop-backup?action=sync',{password,onlinePassword,initialPull:syncMode==='first',bazaarOnly:syncMode==='bazaar'});
-      modal.close();
-      bazaarRows=undefined;
-      bazaarSummary=undefined;
-      shopSyncNotice=syncMode==='bazaar'?
-        'बाज़ार की '+result.inserted+' एंट्रियाँ जोड़ी गईं। '+result.skipped+' पहले से मौजूद थीं।':{
-        pulled:'ऑनलाइन रिकॉर्ड इस PC पर आ गए।',
-        pushed:'PC के बदलाव ऑनलाइन सेव हो गए।',
-        'up-to-date':'ऑनलाइन और PC रिकॉर्ड पहले से एक जैसे हैं।'
-      }[result.result];
-      location.hash='shop-backup';
-      await load();
-    });
-    modal.showModal();
-}
-
 async function bindShopBackup() {
-  const saveMobile=document.querySelector('#shop-mobile-save');
-  const clearMobile=document.querySelector('#shop-mobile-clear');
-  if(saveMobile)saveMobile.onclick=async ()=>{
-    saveMobile.disabled=true;
-    const status=document.querySelector('#shop-backup-status');
-    try {
-      if(!navigator.onLine || mobileSnapshot)throw new Error('इंटरनेट जोड़कर पहले ऊपर का सिंक बटन दबाएँ।');
-      await prepareMobileShop();
-      render();
-      document.querySelector('#shop-backup-status').textContent='मोबाइल ऑफलाइन कॉपी तैयार है।';
-    } catch(error) { status.textContent=error.message; }
-    finally {saveMobile.disabled=false;}
-  };
-  if(clearMobile)clearMobile.onclick=async ()=>{
-    localStorage.removeItem(mobileCache);
-    await caches.delete(mobileCache);
-    if(mobileSnapshot)await load();
-    else render();
-  };
-
   const panel=document.querySelector('.shop-backup-panel');
   const status=panel.querySelector('#shop-backup-status');
   const drive=panel.querySelector('#shop-drive-controls');
   const report=(message)=>{status.textContent=message;};
-  if (shopSyncNotice) report(shopSyncNotice);
-  const query=new URLSearchParams(location.search);
-  if (shopIsOffline && query.has('sync')) {
-    query.delete('sync');
-    history.replaceState(null,'',location.pathname+(query.size?'?'+query:'')+location.hash);
-    openShopSync();
-  }
   const run=(selector,action)=>panel.querySelector(selector)?.addEventListener('click',async event=>{
     const button=event.currentTarget;
     button.disabled=true;
@@ -979,7 +884,7 @@ async function bindShopBackup() {
     const {configured,connected}=await api('shop-backup?action=drive-status');
     if (!panel.isConnected) return;
     if (!configured) {
-      drive.innerHTML='<p>'+(shopIsOffline?'Google Drive बैकअप ऑनलाइन Shop ऐप से करें।':'Google Drive की Cloudflare सेटिंग बाकी है।')+'</p>';
+      drive.innerHTML='<p>Google Drive की Cloudflare सेटिंग बाकी है।</p>';
       return;
     }
     drive.innerHTML=connected?
@@ -1011,31 +916,6 @@ async function bindShopBackup() {
 
 function render(error = '') {
   clearInterval(clock);
-  const modeLink=document.querySelector('#shop-mode-link');
-  modeLink.href=shopIsOffline?'https://shop.masscom.co.in/#shop-backup':shopOfflineUrl+'#shop-backup';
-  modeLink.textContent=shopIsOffline?'ऑफलाइन':'ऑनलाइन';
-  modeLink.classList.toggle('shop-mode-offline',shopIsOffline);
-  modeLink.title=shopIsOffline?'ऑनलाइन Shop खोलें':'ऑफलाइन Shop खोलें';
-  modeLink.setAttribute('aria-label',modeLink.textContent+' मोड · '+modeLink.title);
-  modeLink.hidden=!ledger && !shopIsOffline;
-  modeLink.onclick=mobileShop && ledger ? async event=>{
-    event.preventDefault();
-    if (mobileSnapshot) { await load(); return; }
-    location.hash='shop-backup';
-  } : null;
-  if(mobileShop && ledger){
-    modeLink.href='#shop-backup';
-    modeLink.textContent=mobileSnapshot?'ऑफलाइन · पिछली कॉपी':'ऑनलाइन';
-    modeLink.title=mobileSnapshot?'ऑनलाइन डेटा अपडेट करें':'मोबाइल ऑफलाइन कॉपी की सेटिंग';
-    modeLink.classList.toggle('shop-mode-offline',mobileSnapshot);
-  }
-  const syncButton=document.querySelector('#shop-sync');
-  syncButton.hidden=!ledger;
-  syncButton.onclick=()=>{
-    if (shopIsOffline) openShopSync();
-    else if(mobileShop) void load();
-    else location.assign(shopOfflineUrl+'?sync=1#shop-backup');
-  };
   logout.hidden = !ledger;
   loginBrand.hidden = Boolean(ledger);
   managementNav.hidden = !ledger;
@@ -2247,14 +2127,7 @@ function openTenantPayment(name,id) {
 }
 logout.onclick=async ()=>{
   logout.disabled=true;
-  try {
-    if (mobileSnapshot) {
-      localStorage.setItem(mobileCache+'-logout','1');
-      localStorage.removeItem(mobileCache);
-      await caches.delete(mobileCache);
-      mobileSnapshot=false;
-    } else await api('logout',{});
-  }
+  try { await api('logout',{}); }
   catch (error) { if(error.status!==401){window.alert((error instanceof TypeError ? 'इंटरनेट कनेक्शन जाँचकर फिर कोशिश करें।' : error.message));return;} }
   finally {logout.disabled=false;}
   ledger=null;
@@ -2267,4 +2140,11 @@ logout.onclick=async ()=>{
   render();
 };
 window.addEventListener('hashchange',()=>render());
-load();
+window.addEventListener('offline',updateConnectionStatus);
+window.addEventListener('online',()=>{
+  updateConnectionStatus();
+  if (!ledger) void load();
+});
+updateConnectionStatus();
+void clearLegacyMobileCache().catch(()=>{});
+void load();

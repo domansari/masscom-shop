@@ -1,16 +1,6 @@
 name: Build Shop Windows installer
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/shop-windows.yml'
-      - 'desktop/**'
-      - 'functions/**'
-      - 'lib/**'
-      - 'public/**'
-      - 'schema.sql'
-      - 'migrations/**'
 permissions:
   contents: write
 jobs:

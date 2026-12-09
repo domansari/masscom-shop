@@ -384,8 +384,6 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fb
 #shop-drive-files select{width:100%;margin-top:6px}
 #bazaar-backup-tab{font-size:1.1rem;line-height:1.15}
 
-#shop-mode-link{background:#166534;border-color:#6ee7a8;color:#fff;font-weight:700;white-space:nowrap}
-#shop-mode-link.shop-mode-offline{background:#a82434;border-color:#f0919b;color:#fff}
 
 dialog:has(.rent-receipt-preview){width:min(780px,calc(100% - 24px));max-height:90vh}
 
@@ -471,3 +469,5 @@ dialog:has(.rent-receipt-preview){width:min(780px,calc(100% - 24px));max-height:
   #print:has(.rent-receipt-paper){padding:2mm}
   .rent-receipt-paper.rent-receipt-signed{padding:0;min-height:0}
 }
+
+#connection-status{max-width:72rem;margin:1rem auto;padding:.75rem 1rem;background:#fff3cd;color:#4b3200;border:1px solid #d4a839;border-radius:.5rem}
