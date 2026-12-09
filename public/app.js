@@ -1821,14 +1821,13 @@ function updateReminderReport(report) {
   const accepted=rows.filter(row=>row.messageId);
   const delivered=accepted.filter(row=>['delivered','read'].includes(row.delivery)).length;
   const failed=rows.filter(row=>row.error||row.delivery==='failed').length;
-  panel.innerHTML='<p role="status">कुल '+rows.length+' · Meta ने स्वीकार किए '+accepted.length+
+  panel.innerHTML='<p role="status">कुल '+rows.length+' · सफलतापूर्वक भेजे गए '+accepted.length+
     ' · पहुँचे '+delivered+' · असफल '+failed+
     ' · डिलीवरी पुष्टि बाकी '+accepted.filter(row=>!['delivered','read','failed'].includes(row.delivery)).length+
     ' · भेजने बाकी '+rows.filter(row=>!row.messageId&&!row.error).length+'</p>'+
     (report.note?'<p>'+escape(report.note)+'</p>':'')+
-    table(['किरायेदार','सर्वर जवाब','डिलीवरी'],rows.map(row=>[
-      escape(row.name),escape(row.error|| (row.messageId?'HTTP '+(row.http||200)+' · स्वीकार · '+row.messageId:'भेजने की कतार में')),
-      escape(({sent:'भेजा गया',delivered:'पहुँचा',read:'पढ़ा गया',failed:'असफल'+(row.code?' · Meta '+row.code:'')})[row.delivery]||'—')
+    table(['किरायेदार','डिलीवरी रिपोर्ट'],rows.map(row=>[
+      escape(row.name),escape(row.error?'संदेश भेजने में विफल':(({sent:'सफलतापूर्वक भेजा गया',delivered:'सफलतापूर्वक डिलीवर हुआ',read:'पढ़ा गया',failed:'डिलीवरी विफल'})[row.delivery]||(row.messageId?'सफलतापूर्वक भेजा गया — डिलीवरी पुष्टि बाकी':'भेजने की कतार में')))
     ]));
 }
 async function refreshReminderReport(report) {
@@ -1847,20 +1846,20 @@ async function refreshReminderReport(report) {
       }
     }
   } catch(error) {
-    report.note='डिलीवरी स्थिति अपडेट नहीं हुई। '+error.message;
+    report.note='डिलीवरी स्थिति अपडेट नहीं हुई। फिर कोशिश करें।';
   } finally {
     report.refreshing=false;
     updateReminderReport(report);
   }
 }
 function showReminderReport(report) {
-  modal.innerHTML='<h2>बकाया WhatsApp रिपोर्ट</h2><div data-wa-report></div>'+
+  modal.innerHTML='<h2>'+escape(report.title||'बकाया WhatsApp रिपोर्ट')+'</h2><div data-wa-report></div>'+
     '<div class="toolbar"><button type="button" data-wa-refresh>डिलीवरी स्थिति अपडेट करें</button>'+
     '<button type="button" data-wa-close>बंद करें</button></div>';
   const panel=modal.querySelector('[data-wa-report]');
   report.panel=panel;
   modal.querySelector('[data-wa-refresh]').onclick=()=>refreshReminderReport(report);
-  modal.querySelector('[data-wa-close]').onclick=()=>modal.close();
+  modal.querySelector('[data-wa-close]').onclick=report.back||(()=>modal.close());
   if (!modal.open) modal.showModal();
   updateReminderReport(report);
   void refreshReminderReport(report);
@@ -2076,8 +2075,7 @@ function openRentReceipt(id,confirmOnSave=false) {
     },
     done:result=>{
       requestId=crypto.randomUUID();
-      showWhatsAppResponse('रसीद WhatsApp सर्वर जवाब',
-        'HTTP '+(result.http_status||200)+' · PDF सहित रसीद स्वीकार हुई · संदेश आईडी '+result.message_id,()=>draw());
+      showReminderReport({title:'रसीद WhatsApp डिलीवरी रिपोर्ट',back:()=>draw(),rows:[{name:renter?.name||rental.tenant,messageId:result.message_id,error:!result.message_id}],sending:false});
     },
     back:()=>draw()
   });
