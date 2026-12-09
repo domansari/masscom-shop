@@ -950,7 +950,8 @@ function render(error = '') {
     document.querySelector('#login').addEventListener('submit',e=>submit(e,async d=>{await api('login',d);authNotice='';await load();}));
     return;
   }
-  const route = location.hash.slice(1);
+  const requestedRoute = location.hash.slice(1);
+  const route = requestedRoute==='cashfree-test'?'online-payments':requestedRoute;
   const activeNav = ['markets','bazaar-summary','shop-backup'].includes(route) ? marketNav : rentNav;
   for (const tab of [rentNav, marketNav]) {
     if (tab===activeNav) tab.setAttribute('aria-current','location');
@@ -983,14 +984,15 @@ function render(error = '') {
   const current = ledger.today.slice(0,7);
   const isOccupied = l => l.start_month<=current && (!l.end_month || l.end_month>current);
   const occupied = id => ledger.leases.some(l=>l.shop_id===id && isOccupied(l));
-  if (route==='cashfree-test') {
+  if (route==='online-payments') {
     const due=tenantOutstandingData(ledger.today.slice(0,7));
-    body=toolbar('Cashfree Test Payment')+
-      '<p><strong>Sandbox — वास्तविक किराया, बैंक भुगतान या WhatsApp संदेश नहीं।</strong></p>'+
+    body='<div class="cf-dashboard">'+toolbar('ऑनलाइन भुगतान','<span class="cf-mode">SANDBOX</span>')+
+      '<p class="cf-notice">Cashfree · परीक्षण मोड — वास्तविक किराया, बैंक भुगतान या WhatsApp संदेश नहीं। Production और Webhook एक्टिवेशन बाकी।</p><nav class="cf-tabs" aria-label="ऑनलाइन भुगतान"><button type="button" data-cf-tab="summary">सारांश</button><button type="button" data-cf-tab="report">भुगतान रिपोर्ट</button><button type="button" data-cf-tab="test">Cashfree Testing</button></nav>'+
+      '<section id="cf-summary"><div id="cf-metrics" class="cf-metrics">लोड हो रहा है…</div><div class="cf-info"><h3>भुगतान गेटवे</h3><p>Cashfree · Sandbox</p><p>निर्धारित सेटलमेंट बैंक: SBI Current Account</p><p>वास्तविक भुगतान / बैंक सेटलमेंट: अभी चालू नहीं</p><p id="cf-last-update"></p></div><button type="button" data-cf-tab="report">विस्तृत रिपोर्ट देखें</button></section><section id="cf-testing" hidden><h3>Cashfree Testing</h3>'+
       '<div class="toolbar"><button type="button" id="cf-test-one">₹1 Create Order</button> <button type="button" id="cf-test-ten">₹10 Create Order</button> <button type="button" id="cf-link-one">₹1 टेस्ट लिंक</button> <button type="button" id="cf-qr-one">₹1 UPI QR टेस्ट</button> <button type="button" id="cf-test-refresh">रिपोर्ट देखें</button></div>'+
       '<h3>बकाया किराया — टेस्ट लिंक</h3><label>किरायेदार<select id="cf-rent-target"><option value="">चुनें</option>'+due.map(row=>'<option value="'+escape((row.id?'tenant/':'lease/')+(row.id||row.leaseId))+'" data-amount="'+row.total+'">'+escape(row.name)+' — '+money(row.total)+'</option>').join('')+'</select></label>'+
       '<button type="button" id="cf-rent-create">पूरे बकाये का टेस्ट लिंक बनाएँ</button> <button type="button" id="cf-rent-qr">पूरे बकाये का UPI QR बनाएँ</button><p>Cashfree checkout में उपलब्ध UPI विकल्प से टेस्ट करें। यह पेज सामने खुला रहने पर हर 20 सेकंड में एक लंबित टेस्ट भुगतान की स्थिति जाँची जाएगी।</p>'+
-      '<p id="cf-test-status" role="status"></p><div id="cf-order-session"></div><div id="cf-test-links"></div>';
+      '</section><section id="cf-report" hidden><h3>भुगतान रिपोर्ट</h3><div class="cf-filters"><label>तारीख से<input type="date" id="cf-date-from"></label><label>तारीख तक<input type="date" id="cf-date-to"></label><label>स्थिति<select id="cf-filter-status"><option value="">सभी</option><option value="PAID">सफल</option><option value="pending">लंबित</option><option value="failed">असफल / समाप्त</option><option value="other">अन्य</option></select></label><label>प्रकार<select id="cf-filter-type"><option value="">सभी</option><option value="QR">UPI QR</option><option value="LINK">Payment Link</option><option value="ORDER">Create Order</option></select></label><label>किरायेदार / मार्केट / दुकान / ID<input id="cf-filter-search" type="search" placeholder="खोजें"></label></div><div class="toolbar"><button type="button" id="cf-export">CSV डाउनलोड</button><button type="button" id="cf-report-refresh">रिफ्रेश</button></div><p id="cf-report-count"></p><div id="cf-test-links" class="cf-table"></div></section><p id="cf-test-status" role="status"></p><div id="cf-order-session"></div></div>';
   } else if (route.startsWith('deposit-return/')) {
     const id=route.slice('deposit-return/'.length);
     const l=lease(id);
@@ -1272,7 +1274,7 @@ function render(error = '') {
     const cards = [['किरायेदार प्रबंधन','किरायेदार जोड़ें, आवंटन करें, संदेश भेजें','♙','tenants'],
       ['मासिक किराया','किराया जमा करें और बकाया देखें','₹','rent'],['किराये की रसीदें','भुगतान देखें और रसीद प्रिंट करें','▤','receipts']];
     root.innerHTML = dashboardHero('दुकान किराया प्रबंधन')+
-      '<section class="panel">'+toolbar('किराये का सारांश','<a href="#rent" class="button action-pay">किराया जमा करें</a> <a class="button" href="#cashfree-test">Cashfree Test</a>'+shopBackupLink())+'<div class="metrics">'+
+      '<section class="panel">'+toolbar('किराये का सारांश','<a href="#rent" class="button action-pay">किराया जमा करें</a> <a class="button cf-dashboard-link" href="#online-payments">₹ ऑनलाइन भुगतान</a>'+shopBackupLink())+'<div class="metrics">'+
       renderMetrics(metrics)+'</div></section>'+
       '<div class="rent-charts">'+charts+'</div>'+
       '<div class="grid dashboard-grid"><section class="card"><span class="icon" aria-hidden="true">▦</span><h2>मार्केट और दुकानें</h2>'+
@@ -1295,9 +1297,15 @@ function render(error = '') {
       '<div id="bazaar-quick-summary">'+bazaarSummaryContent(bazaarSummary,bazaarRange??defaultBazaarRange())+'</div></section>'
     : '<div class="toolbar"><a class="button" href="#dashboard">← डैशबोर्ड</a></div>';
   root.innerHTML = pageHeader+(isMarketPage ? body : '<section class="panel">'+body+'</section>');
-  if(route==='cashfree-test'){
+  if(route==='online-payments'){
     const status=root.querySelector('#cf-test-status'),list=root.querySelector('#cf-test-links'),session=root.querySelector('#cf-order-session');
-    let busy=false,rows=[],cursor=0,displayedQr=null;
+    let busy=false,rows=[],cursor=0,displayedQr=null,totals=[];
+    const pendingStates=['ACTIVE','PENDING','NOT_PAID','VERIFY_PENDING','PARTIALLY_PAID','CREATING'];
+    const failedStates=['FAILED','EXPIRED','CANCELLED','TERMINATED','AMOUNT_MISMATCH','USER_DROPPED'];
+    const group=state=>state==='PAID'?'PAID':pendingStates.includes(state)?'pending':failedStates.includes(state)?'failed':'other';
+    const selectTab=tab=>{for(const [key,id] of [['summary','cf-summary'],['report','cf-report'],['test','cf-testing']])root.querySelector('#'+id).hidden=key!==tab;root.querySelectorAll('[data-cf-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.cfTab===tab)));};
+    root.querySelectorAll('[data-cf-tab]').forEach(b=>b.onclick=()=>selectTab(b.dataset.cfTab));
+    selectTab(requestedRoute==='cashfree-test'?'test':'summary');
     const safeUrl=value=>{try{const u=new URL(value);return u.protocol==='https:'&&(/(^|\.)cashfree\.com$/.test(u.hostname)||/(^|\.)cashfreelink\.com$/.test(u.hostname))?u.href:'';}catch{return '';}};
     const snapshot=row=>{try{return JSON.parse(row.rent_snapshot||'null');}catch{return null;}};
     const showQr=result=>{
@@ -1321,15 +1329,21 @@ function render(error = '') {
       const print=session.querySelector('#cf-print-test');
       if(print)print.onclick=()=>{const w=window.open('','_blank');if(!w){status.textContent='प्रिंट के लिए popup की अनुमति दें।';return;}w.document.title='SANDBOX TEST RECEIPT';const h=w.document.createElement('h2');h.textContent='SANDBOX — वास्तविक रसीद नहीं';w.document.body.append(h);const pre=w.document.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.style.fontFamily='sans-serif';pre.textContent=msg+'\n\n'+rent.items.map(x=>x.market+' / '+x.shop+' | '+x.month+' | '+money(x.amount)).join('\n');w.document.body.append(pre);w.print();};
     };
-    const refresh=async()=>{const result=await api('cashfree-sandbox');if(!list.isConnected)return;rows=result.links;
-      if(displayedQr){const row=rows.find(x=>x.id===displayedQr.id);if(Date.parse(displayedQr.expires_at)<=Date.now()||row?.status==='PAID'){displayedQr=null;if(row?.simulated_paid_at)preview(row);else session.textContent=row?.status==='PAID'?'टेस्ट भुगतान सफल — PAID':'QR की समय सीमा समाप्त।';}}
-      list.innerHTML=table(['टेस्ट ID / किरायेदार','राशि','स्थिति','लिंक / रसीद'],rows.map(row=>{
+    const renderSummary=()=>{const total=totals.reduce((a,x)=>a+Number(x.count),0),amount=totals.reduce((a,x)=>a+Number(x.amount),0);const cards=[['कुल टेस्ट अनुरोध',total,amount,'all'],...['PAID','pending','failed','other'].map((key,i)=>{const items=totals.filter(x=>group(x.status)===key);return [['सफल भुगतान','लंबित भुगतान','असफल / समाप्त','अन्य स्थिति'][i],items.reduce((a,x)=>a+Number(x.count),0),items.reduce((a,x)=>a+Number(x.amount),0),key];})];root.querySelector('#cf-metrics').innerHTML=cards.map(([label,count,value,key])=>'<article class="cf-stat cf-'+key+'"><small>'+escape(label)+'</small><strong>'+money(value)+'</strong><span>'+count+' अनुरोध</span></article>').join('');root.querySelector('#cf-last-update').textContent='रिपोर्ट अपडेट: '+new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST';};
+    const localDate=value=>{const date=new Date(value);return Number.isFinite(date.getTime())?new Date(date.getTime()+19800000).toISOString().slice(0,10):'';};
+    const filtered=()=>{const from=root.querySelector('#cf-date-from').value,to=root.querySelector('#cf-date-to').value,state=root.querySelector('#cf-filter-status').value,type=root.querySelector('#cf-filter-type').value,q=root.querySelector('#cf-filter-search').value.trim().toLowerCase();return rows.filter(row=>{const date=localDate(row.created_at),rent=snapshot(row);const search=[row.id,row.cf_payment_id,rent?.name,...(rent?.items||[]).flatMap(x=>[x.market,x.shop])].join(' ').toLowerCase();return (!from||date>=from)&&(!to||date<=to)&&(!state||group(row.status)===state)&&(!type||row.payment_type===type)&&(!q||search.includes(q));});};
+    const renderReport=()=>{const visible=filtered();root.querySelector('#cf-report-count').textContent=visible.length+' / '+rows.length+' रिकॉर्ड (नवीनतम अधिकतम 1,000)';
+      list.innerHTML=table(['तारीख','टेस्ट ID / किरायेदार','मार्केट / दुकान','प्रकार','राशि','स्थिति','लिंक / रसीद'],visible.map(row=>{
         const url=safeUrl(row.url),rent=snapshot(row);
-        return [escape(row.id)+(rent?'<br>'+escape(rent.name):''),money(row.amount),escape(row.status),(url&&row.status!=='PAID'?'<a target="_blank" rel="noopener noreferrer" href="'+escape(url)+'">टेस्ट भुगतान</a> ':'')+'<button type="button" data-cf-status="'+escape(row.id)+'">स्थिति जाँचें</button> '+(row.qr_expires_at&&Date.parse(row.qr_expires_at)>Date.now()&&['ACTIVE','PENDING','NOT_PAID','VERIFY_PENDING'].includes(row.status)?'<button type="button" data-cf-qr="'+escape(row.id)+'">QR देखें</button> ':'')+(rent?'<button type="button" data-cf-preview="'+escape(row.id)+'">'+(row.simulated_paid_at?'टेस्ट रसीद':'WhatsApp ड्राफ्ट')+'</button>':'')];}));
+        return [escape(localDate(row.created_at).split('-').reverse().join('/')),escape(row.id)+(rent?'<br>'+escape(rent.name):'')+(row.cf_payment_id?'<br>CF: '+escape(row.cf_payment_id):''),escape([...new Set((rent?.items||[]).map(x=>x.market+' / '+x.shop))].join(', ')||'—'),escape(row.payment_type||'—'),money(row.amount),'<span class="cf-status cf-'+group(row.status)+'">'+escape(row.status)+'</span>',(url&&row.status!=='PAID'?'<a target="_blank" rel="noopener noreferrer" href="'+escape(url)+'">टेस्ट भुगतान</a> ':'')+'<button type="button" data-cf-status="'+escape(row.id)+'">स्थिति जाँचें</button> '+(row.qr_expires_at&&Date.parse(row.qr_expires_at)>Date.now()&&['ACTIVE','PENDING','NOT_PAID','VERIFY_PENDING'].includes(row.status)?'<button type="button" data-cf-qr="'+escape(row.id)+'">QR देखें</button> ':'')+(rent?'<button type="button" data-cf-preview="'+escape(row.id)+'">'+(row.simulated_paid_at?'टेस्ट रसीद':'WhatsApp ड्राफ्ट')+'</button>':'')];}));
       list.querySelectorAll('[data-cf-status]').forEach(b=>b.onclick=()=>run({action:'status',id:b.dataset.cfStatus}));
       list.querySelectorAll('[data-cf-qr]').forEach(b=>b.onclick=()=>run({action:'get-qr',id:b.dataset.cfQr}));
       list.querySelectorAll('[data-cf-preview]').forEach(b=>b.onclick=()=>preview(rows.find(row=>row.id===b.dataset.cfPreview)));
     };
+    const refresh=async()=>{const result=await api('cashfree-sandbox');if(!list.isConnected)return;rows=result.links;totals=result.totals||[];if(displayedQr){const row=rows.find(x=>x.id===displayedQr.id);if(Date.parse(displayedQr.expires_at)<=Date.now()||row?.status==='PAID'){displayedQr=null;if(row?.simulated_paid_at)preview(row);else session.textContent=row?.status==='PAID'?'टेस्ट भुगतान सफल — PAID':'QR की समय सीमा समाप्त।';}}renderSummary();renderReport();};
+    for(const id of ['cf-date-from','cf-date-to','cf-filter-status','cf-filter-type','cf-filter-search'])root.querySelector('#'+id).addEventListener('input',renderReport);
+    root.querySelector('#cf-report-refresh').onclick=()=>refresh().catch(e=>status.textContent=e.message);
+    root.querySelector('#cf-export').onclick=()=>{const cell=v=>{let t=String(v??'');if(/^[=+@\-\t\r\n]/.test(t))t="'"+t;return '"'+t.replaceAll('"','""')+'"';};const data=[['Date','Test ID','Tenant','Market / Shop','Type','Amount INR','Status','Cashfree Payment ID'],...filtered().map(row=>{const rent=snapshot(row);return [localDate(row.created_at),row.id,rent?.name,[...new Set((rent?.items||[]).map(x=>x.market+' / '+x.shop))].join('; '),row.payment_type,row.amount/100,row.status,row.cf_payment_id];})].map(row=>row.map(cell).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff'+data],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='cashfree-sandbox-report.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
     const run=async data=>{if(busy)return;busy=true;status.textContent='Cashfree से संपर्क…';try{const result=await api('cashfree-sandbox',data);if(!list.isConnected)return;status.textContent=result.qr_error?'QR उपलब्ध नहीं: '+result.qr_error+(result.qr_error.includes('HTTP 403')?' — Cashfree S2S अनुमति जाँचें।':''):'टेस्ट स्थिति: '+(result.status||'OK');if(result.qr_image)showQr(result);if(result.payment_session_id){displayedQr=null;session.innerHTML='<p><strong>Payment Session ID</strong></p><input readonly id="cf-session-id" value="'+escape(result.payment_session_id)+'"><button type="button" id="cf-copy-session">कॉपी करें</button>';session.querySelector('#cf-copy-session').onclick=async()=>{try{await navigator.clipboard.writeText(result.payment_session_id);}catch{session.querySelector('#cf-session-id').select();}};}await refresh();if(data.action==='create-rent'){const row=rows.find(x=>x.id===result.id);if(row)preview(row);}}catch(e){status.textContent=e.message;}finally{busy=false;}};
     root.querySelector('#cf-test-one').onclick=()=>run({action:'create-order',amount:100});
     root.querySelector('#cf-test-ten').onclick=()=>run({action:'create-order',amount:1000});
@@ -1338,7 +1352,7 @@ function render(error = '') {
     const createRent=action=>{const opt=root.querySelector('#cf-rent-target').selectedOptions[0];if(!opt?.value){status.textContent='किरायेदार चुनें।';return;}const [kind,id]=opt.value.split('/');run({action,kind,id,as_of:ledger.today.slice(0,7),expected_amount:Number(opt.dataset.amount)});};
     root.querySelector('#cf-rent-create').onclick=()=>createRent('create-rent');
     root.querySelector('#cf-rent-qr').onclick=()=>createRent('create-rent-qr');
-    root.querySelector('#cf-test-refresh').onclick=()=>refresh().catch(e=>status.textContent=e.message);
+    root.querySelector('#cf-test-refresh').onclick=()=>{selectTab('report');refresh().catch(e=>status.textContent=e.message);};
     refresh().catch(e=>status.textContent=e.message);
     const timer=setInterval(async()=>{if(!list.isConnected){clearInterval(timer);return;}if(busy||document.hidden)return;busy=true;try{const pending=rows.filter(r=>['ACTIVE','PENDING','NOT_PAID','VERIFY_PENDING','PARTIALLY_PAID'].includes(r.status));if(pending.length){const row=pending[cursor++%pending.length];await api('cashfree-sandbox',{action:'status',id:row.id});}await refresh();}catch(e){status.textContent='ऑटो जाँच: '+e.message;}finally{busy=false;}},20000);
   }
