@@ -1,4 +1,4 @@
-import {ensureBackupTables,ensureReceiptArtwork,ensureReceiptEditColumns,ensureDepositReceiptColumns,shopBackupRoute,shopDriveCallback} from '../../lib/shop-backup.js';
+import {ensureBackupTables,ensureReceiptArtwork,ensureReceiptEditColumns,ensureDepositReceiptColumns,depositCancellationSql,shopBackupRoute,shopDriveCallback} from '../../lib/shop-backup.js';
 const sessionCookie = 'shop_session';
 const day = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata'}).format(new Date());
 const monthValid = value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
@@ -542,15 +542,16 @@ export async function onRequest({request,env}) {
       return send({error:'कृपया लॉगिन करें।'},401);
     }
     if (['ledger','save-deposit-receipt','send-deposit-receipt','edit-allocation','edit-deposit','leases'].includes(route)) await ensureDepositReceiptColumns(db);
+    if (['ledger','save-deposit-receipt','edit-deposit','return-deposit'].includes(route)) await db.prepare(depositCancellationSql).run();
     if (method==='POST' && route==='save-deposit-receipt') {
       const receiptNo=text(data.receipt_number,120), reference=text(data.reference,120), paymentMethod=data.method;
       const amount=data.deposit, paidOn=data.paid_on, leaseId=text(data.id,120);
       if (!receiptNo || !validAmount(amount) || !dateValid(paidOn) || paidOn>day() ||
           !['Cash','UPI','Bank Transfer','Cheque'].includes(paymentMethod) || (paymentMethod!=='Cash' && !reference))
         return send({error:'रसीद नंबर, राशि, तारीख, भुगतान माध्यम और आवश्यक रेफरेंस सही दर्ज करें।'},400);
-      const existing=await db.prepare('SELECT * FROM leases WHERE id=?').bind(leaseId).first();
+      const existing=await db.prepare('SELECT leases.*, EXISTS (SELECT 1 FROM deposit_return_cancellations c WHERE c.lease_id=leases.id) AS deposit_return_cancelled FROM leases WHERE id=?').bind(leaseId).first();
       if (!existing) return send({error:'आवंटन नहीं मिला।'},404);
-      if ((existing.deposit_returned_on || existing.end_month || (existing.deposit>0&&!existing.deposit_method)) && amount!==existing.deposit)
+      if ((existing.deposit_returned_on || (existing.end_month&&!existing.deposit_return_cancelled) || (existing.deposit>0&&!existing.deposit_method&&!existing.deposit_return_cancelled)) && amount!==existing.deposit)
         return send({error:'बंद या वापस की गई सुरक्षा राशि की रकम नहीं बदली जा सकती।'},409);
       if (String(data.revision||'')!==String(existing.deposit_receipt_edited_at||'') || data.previous_deposit!==existing.deposit)
         return send({error:'रिकॉर्ड बदल गया है। दोबारा खोलें।'},409);
@@ -559,7 +560,7 @@ export async function onRequest({request,env}) {
         WHERE id=? AND deposit=? AND COALESCE(deposit_receipt_number,'')=?
         AND COALESCE(deposit_receipt_edited_at,'')=?
         AND (deposit_returned_on IS NULL OR deposit=?)
-        AND (end_month IS NULL OR deposit=?)
+        AND (end_month IS NULL OR deposit=? OR EXISTS (SELECT 1 FROM deposit_return_cancellations c WHERE c.lease_id=leases.id))
         AND NOT EXISTS (SELECT 1 FROM leases other WHERE other.id<>leases.id AND other.deposit_receipt_number=? COLLATE NOCASE)`)
         .bind(amount,receiptNo,paidOn,paymentMethod,paymentMethod==='Cash'?null:reference,new Date().toISOString(),leaseId,
           existing.deposit,existing.deposit_receipt_number||'',existing.deposit_receipt_edited_at||'',amount,amount,receiptNo).run();
@@ -603,7 +604,7 @@ export async function onRequest({request,env}) {
     if (route === 'ledger' || route === 'shops') {
       await db.prepare('CREATE TABLE IF NOT EXISTS archived_shop_codes (shop_id TEXT PRIMARY KEY REFERENCES shops(id), code TEXT NOT NULL)').run();
     }
-    if (route === 'ledger' || route === 'return-deposit' || route === 'deposit-return-file') {
+    if (route === 'ledger' || route === 'return-deposit' || route === 'cancel-deposit-return' || route === 'deposit-return-file') {
       await db.prepare(`CREATE TABLE IF NOT EXISTS deposit_returns (
         lease_id TEXT PRIMARY KEY REFERENCES leases(id), returned_on TEXT NOT NULL,
         description TEXT NOT NULL DEFAULT '', attachment_data TEXT, attachment_name TEXT,
@@ -614,7 +615,7 @@ export async function onRequest({request,env}) {
       await ensureReceiptArtwork(db);
       const [shops, leases, payments, markets, tenants, depositReturns, receiptArtwork] = await db.batch([
         db.prepare('SELECT shops.*, archived_shop_codes.code AS original_code, (archived_shops.shop_id IS NOT NULL OR archived_markets.market_id IS NOT NULL) AS is_archived FROM shops LEFT JOIN archived_shops ON archived_shops.shop_id=shops.id LEFT JOIN archived_markets ON archived_markets.market_id=shops.market_id LEFT JOIN archived_shop_codes ON archived_shop_codes.shop_id=shops.id ORDER BY COALESCE(archived_shop_codes.code,shops.code) COLLATE NOCASE'),
-        db.prepare('SELECT * FROM leases ORDER BY start_month DESC'),
+        db.prepare('SELECT leases.*, EXISTS (SELECT 1 FROM deposit_return_cancellations c WHERE c.lease_id=leases.id) AS deposit_return_cancelled FROM leases ORDER BY start_month DESC'),
         db.prepare('SELECT * FROM payments ORDER BY paid_on DESC, rowid DESC'),
         db.prepare('SELECT markets.*, archived_markets.market_id IS NOT NULL AS is_archived FROM markets LEFT JOIN archived_markets ON archived_markets.market_id=markets.id ORDER BY markets.rowid'),
         db.prepare('SELECT id,name,father_name,phone,address,business,tenant_id_number,photo IS NOT NULL AS has_photo,is_active, archived_tenants.tenant_id IS NOT NULL AS is_archived FROM tenants LEFT JOIN archived_tenants ON archived_tenants.tenant_id=tenants.id ORDER BY name COLLATE NOCASE'),
@@ -1104,7 +1105,7 @@ export async function onRequest({request,env}) {
       if (!result.meta.changes) return send({error:'चुनी गई किसी दुकान का इस महीने से आवंटन उपलब्ध नहीं है। दुकानें दोबारा चुनें।'},409);
       return send({ok:true});
     }
-    if (method === 'POST' && ['return-deposit','end-lease'].includes(route)) {
+    if (method === 'POST' && ['return-deposit','cancel-deposit-return','end-lease'].includes(route)) {
       const failure = await verifyPassword(db,request,data.password);
       if (failure) return failure;
     }
@@ -1114,9 +1115,29 @@ export async function onRequest({request,env}) {
       const result = await db.prepare(`UPDATE leases SET deposit=?,
         deposit_receipt_number=CASE WHEN ?>0 AND deposit_receipt_number IS NULL THEN ? ELSE deposit_receipt_number END,
         deposit_paid_on=CASE WHEN ?>0 AND deposit_paid_on IS NULL THEN ? ELSE deposit_paid_on END
-        WHERE id=? AND deposit_returned_on IS NULL AND end_month IS NULL AND deposit_method IS NULL`)
+        WHERE id=? AND deposit_returned_on IS NULL AND (end_month IS NULL OR EXISTS (SELECT 1 FROM deposit_return_cancellations c WHERE c.lease_id=leases.id)) AND deposit_method IS NULL`)
         .bind(amount,amount,'SD-'+crypto.randomUUID().toUpperCase(),amount,day(),data.id).run();
       if (!result.meta.changes) return send({error:'यह जमा रिकॉर्ड संशोधित नहीं हो सका। वापसी हो चुकी हो तो बदलाव नहीं किया जा सकता।'},409);
+      return send({ok:true});
+    }
+    if (method === 'POST' && route === 'cancel-deposit-return') {
+      const leaseId=text(data.id,120), reason=text(data.reason,1000), returnedOn=data.returned_on;
+      if (!leaseId || reason.length<3 || !dateValid(returnedOn)) return send({error:'वापसी रद्द करने का कारण और सही रिकॉर्ड आवश्यक हैं।'},400);
+      await db.prepare(depositCancellationSql).run();
+      const cancelId=crypto.randomUUID();
+      const [audit,deleted,updated]=await db.batch([
+        db.prepare(`INSERT INTO deposit_return_cancellations (id,lease_id,returned_on,description,attachment_data,attachment_name,original_created_at,reason,cancelled_at)
+          SELECT ?,l.id,l.deposit_returned_on,r.description,r.attachment_data,r.attachment_name,r.created_at,?,?
+          FROM leases l LEFT JOIN deposit_returns r ON r.lease_id=l.id
+          WHERE l.id=? AND l.deposit>0 AND l.deposit_returned_on=?
+          AND (r.lease_id IS NULL OR r.returned_on=l.deposit_returned_on)`)
+          .bind(cancelId,reason,new Date().toISOString(),leaseId,returnedOn),
+        db.prepare(`DELETE FROM deposit_returns WHERE lease_id=? AND EXISTS
+          (SELECT 1 FROM deposit_return_cancellations WHERE id=?)`).bind(leaseId,cancelId),
+        db.prepare(`UPDATE leases SET deposit_returned_on=NULL WHERE id=? AND deposit_returned_on=?
+          AND EXISTS (SELECT 1 FROM deposit_return_cancellations WHERE id=?)`).bind(leaseId,returnedOn,cancelId)
+      ]);
+      if (!audit.meta.changes || !updated.meta.changes) return send({error:'वापसी पहले ही बदल चुकी है। रिकॉर्ड फिर से खोलें।'},409);
       return send({ok:true});
     }
     if (method === 'POST' && route === 'return-deposit') {
@@ -1131,7 +1152,7 @@ export async function onRequest({request,env}) {
       }
       const [result] = await db.batch([
         db.prepare(`UPDATE leases SET deposit_returned_on=? WHERE id=?
-          AND deposit>0 AND deposit_returned_on IS NULL AND end_month IS NULL
+          AND deposit>0 AND deposit_returned_on IS NULL AND (end_month IS NULL OR EXISTS (SELECT 1 FROM deposit_return_cancellations c WHERE c.lease_id=leases.id))
           AND start_month<=substr(?,1,7)`).bind(data.returned_on,data.id,data.returned_on),
         db.prepare(`INSERT INTO deposit_returns (lease_id,returned_on,description,attachment_data,attachment_name)
           SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM leases WHERE id=? AND deposit_returned_on=? AND deposit>0)

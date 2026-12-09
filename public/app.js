@@ -996,7 +996,7 @@ function render(error = '') {
     body=toolbar('सुरक्षा राशि')+table(['किरायेदार','मार्केट','दुकान संख्या','जमा सुरक्षा राशि','स्थिति',''],records.map(({l,t,s,r})=>[
       escape(t?.name||l.tenant),escape(marketOf(s)?.name||'बिना मार्केट'),escape(s?shopNumber(s):'—'),money(l.deposit),
       l.deposit_returned_on?'वापस · '+showDate(l.deposit_returned_on):l.deposit>0?'जमा':'जमा नहीं',
-      action('deposit-details',l.id,'विवरण देखें','details')+' '+depositReceiptActions(l)+' '+(!l.deposit_returned_on&&l.deposit>0?action('return-deposit',l.id,'वापस करें','pay'):'')
+      action('deposit-details',l.id,'विवरण देखें','details')+' '+depositReceiptActions(l)+' '+(l.deposit_returned_on?action('cancel-deposit-return',l.id,'वापसी रद्द करें','edit'):l.deposit>0?action('return-deposit',l.id,'वापस करें','pay'):'')
     ]))+'<h2>कुल सुरक्षा राशि · '+money(records.reduce((sum,{l})=>sum+l.deposit,0))+'</h2><p>वापसी बाकी · '+money(held)+'</p>';
   } else if (route.startsWith('tenant/')) {
     const [tenantId, source] = route.slice(7).split('/');
@@ -1021,8 +1021,7 @@ function render(error = '') {
           l.deposit_returned_on ? showDate(l.deposit_returned_on) : l.deposit ? 'वापसी बाकी' : '—',
           l.end_month ? showMonth(l.end_month)+' तक' : 'जारी',
           (l.deposit>0&&l.deposit_receipt_number?escape(l.deposit_receipt_number)+' ':'')+(!l.end_month||l.deposit>0?depositReceiptActions(l):'—'),
-          l.end_month ? '' : l.deposit && !l.deposit_returned_on
-            ? action('return-deposit',l.id,'सुरक्षा राशि वापस करें') : action('end',l.id,'समाप्त करें')
+          l.deposit_returned_on ? action('cancel-deposit-return',l.id,'वापसी रद्द करें','edit')+(!l.end_month?' '+action('end',l.id,'समाप्त करें'):'') : l.deposit && (!l.end_month||l.deposit_return_cancelled) ? action('return-deposit',l.id,'सुरक्षा राशि वापस करें') : l.end_month?'':action('end',l.id,'समाप्त करें')
         ]));
     }
   } else if (route === 'markets') {
@@ -1165,7 +1164,7 @@ function render(error = '') {
     const depositContent=toolbar('सुरक्षा राशि',depositControls)+table(['किरायेदार','मार्केट','दुकान संख्या','जमा सुरक्षा राशि','स्थिति',''],depositRecords.map(({l,t,s})=>[
       escape(t?.name||l.tenant),escape(marketOf(s)?.name||'बिना मार्केट'),escape(s?shopNumber(s):'—'),money(l.deposit),
       l.deposit_returned_on?'वापस · '+showDate(l.deposit_returned_on):l.deposit>0?'जमा':'जमा नहीं',
-      action('deposit-details',l.id,'विवरण देखें','details')+' '+depositReceiptActions(l)+' '+(!l.deposit_returned_on&&l.deposit>0?action('return-deposit',l.id,'वापस करें','pay'):'')
+      action('deposit-details',l.id,'विवरण देखें','details')+' '+depositReceiptActions(l)+' '+(l.deposit_returned_on?action('cancel-deposit-return',l.id,'वापसी रद्द करें','edit'):l.deposit>0?action('return-deposit',l.id,'वापस करें','pay'):'')
     ]))+'<h2>कुल सुरक्षा राशि · '+money(depositRecords.reduce((sum,{l})=>sum+l.deposit,0))+'</h2><p>वापसी बाकी · '+money(heldDeposits)+'</p>';
     body = '<nav class="tenant-tabs" aria-label="किरायेदार पेज">'+
       '<button type="button" class="tenant-tab" data-tenant-tab="tenants" aria-pressed="'+(tenantTab==='tenants')+'">किरायेदार</button>'+
@@ -1440,7 +1439,7 @@ root.addEventListener('click',async event=>{
     const l=lease(id);
     if(!l||(!l.deposit&&(l.end_month||l.deposit_returned_on)))return;
     const old=l.deposit>0&&!l.deposit_method;
-    const locked=old||Boolean(l.deposit_returned_on||l.end_month);
+    const locked=Boolean(l.deposit_returned_on||((old||l.end_month)&&!l.deposit_return_cancelled));
     dialog(old?'पुरानी सुरक्षा राशि की रसीद जोड़ें':l.deposit_method?'सुरक्षा राशि रसीद सुधारें':'सुरक्षा राशि जमा करें',
       '<p>'+escape(tenantFor(l)?.name||l.tenant)+' · '+escape(shopLabel(shop(l.shop_id)))+'</p>'+
       (old?'<p>पहले से जमा राशि दोबारा नहीं जोड़ी जाएगी।</p>':'')+
@@ -1470,6 +1469,17 @@ root.addEventListener('click',async event=>{
     if (!l || l.deposit_returned_on) return;
     dialog('सुरक्षा राशि सुधारें','<p>'+escape(tenantFor(l)?.name||l.tenant)+' · '+escape(shopLabel(shop(l.shop_id)))+'</p><label>जमा सुरक्षा राशि (₹)<input type="number" name="deposit" min="0" step=".01" required value="'+(l.deposit/100)+'"></label>',
       'edit-deposit',d=>({id,deposit:minor(d.deposit)}));
+  }
+  if (name==='cancel-deposit-return') {
+    const l=lease(id);
+    if (!l?.deposit_returned_on) return;
+    dialog('सुरक्षा राशि वापसी रद्द करें','<p>'+escape(tenantFor(l)?.name||l.tenant)+' · '+escape(shopLabel(shop(l.shop_id)))+'</p>'+
+      '<p>वापसी की तारीख · '+showDate(l.deposit_returned_on)+' · '+money(l.deposit)+'</p>'+
+      '<p>केवल गलत दर्ज हुई वापसी रद्द करें। जमा राशि फिर से बकाया वापसी में आ जाएगी। पुरानी वापसी का रिकॉर्ड सुरक्षित रहेगा। किरायेदारी की समाप्ति की तारीख नहीं बदलेगी।</p>'+
+      '<label>वापसी रद्द करने का कारण<textarea name="reason" required minlength="3" maxlength="1000" rows="3"></textarea></label>'+
+      '<label>एडमिनिस्ट्रेटिव पासवर्ड<input type="password" name="password" minlength="8" maxlength="20" required autocomplete="current-password"></label>',
+      'cancel-deposit-return',d=>({id,returned_on:l.deposit_returned_on,reason:d.reason,password:d.password}),'वापसी रद्द करें');
+    return;
   }
   if (name==='return-deposit') {
     const l=lease(id);
