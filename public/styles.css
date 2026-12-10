@@ -468,10 +468,10 @@ dialog:has(#receipt-edit-items){width:min(700px,calc(100% - 24px));max-height:90
 /* Crop the approved receipt artwork to its logo and signed footer, excluding rent fields. */
 .deposit-receipt-art{position:relative;overflow:hidden;width:100%}
 .deposit-receipt-art img{position:absolute;display:block;height:auto;max-width:none;filter:none}
-.deposit-receipt-logo{max-width:145px;aspect-ratio:182/134}
-.deposit-receipt-logo img{width:498.35%;left:-203.3%;top:-18.66%}
-.deposit-receipt-signatures{grid-column:span 2;aspect-ratio:500/137}
-.deposit-receipt-signatures img{width:181.4%;left:-79.4%;bottom:-8%}
+.deposit-receipt-logo{max-width:160px;aspect-ratio:218/166}
+.deposit-receipt-logo img{width:416.06%;left:-159.63%;top:-6.02%}
+.deposit-receipt-signatures{grid-column:span 2;aspect-ratio:525/158}
+.deposit-receipt-signatures img{width:172.76%;left:-72.76%;bottom:0}
 .rent-receipt-overlay strong{position:absolute;line-height:1.2;font-size:3cqw;overflow-wrap:anywhere}
 .receipt-value-number{border:1px solid currentColor;border-radius:.18em;padding:.12em .4em;display:inline-block}
 .rent-receipt-overlay .receipt-value-number{left:6.3%;top:46.3%;min-width:10%;max-width:27%;text-align:center}
