@@ -393,8 +393,12 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fb
 .bazaar-period-trend select{padding:4px 7px}
 .bazaar-trend-total strong{color:#75e7ba;margin-inline-start:6px}
 .bazaar-trend-scroll{overflow-x:auto;background:#0b1526;border:1px solid #34445e;border-radius:8px}
-.bazaar-period-trend svg{display:block;min-width:100%;height:auto;max-height:270px}
-.bazaar-period-trend svg text{text-anchor:middle;font-size:14px}
+.bazaar-trend-scroll svg{display:block;min-width:100%;height:auto;max-height:270px}
+.bazaar-trend-scroll svg text{text-anchor:middle;font-size:14px}
+.rent-daily-trend{padding:9px 13px}
+.rent-daily-trend h2{font-size:1rem;margin-bottom:6px}
+.rent-daily-trend h2 small{font-weight:400;color:#aabbd0;margin-inline-start:6px}
+.rent-daily-trend svg{max-height:128px}
 .bazaar-trend-value{font-weight:700}
 .bazaar-trend-date{fill:#dbeafe}
 .bazaar-period-trend details{margin-top:10px;font-size:.85rem}

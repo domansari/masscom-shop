@@ -442,10 +442,10 @@ function bazaarMonthChart(summary,range) {
       '<option value="'+index+'">'+period.label+' तारीख़</option>').join('')+'</select></label>'+
     '<div id="bazaar-period-trend-output"></div></figure>';
 }
-function bazaarTrendChart({days,amount}) {
+function dailyCollectionTrend(days,{axisLabel,height=188}={}) {
   const low=Math.min(0,...days.map(day=>day.amount));
   const high=Math.max(0,...days.map(day=>day.amount));
-  const y=value=>144-(value-low)/(high-low||1)*110;
+  const y=value=>height-44-(value-low)/(high-low||1)*(height-78);
   const zero=y(0);
   const colors=['#49dcb1','#79b8ff','#f9c76b','#ce98ff','#fb8ab4','#65dfe6','#a4db70','#ff9b77','#9ba9ff','#f8e281','#c8a08a'];
   const labels=days.map(day=>money(day.amount));
@@ -456,13 +456,28 @@ function bazaarTrendChart({days,amount}) {
   const markers=points.map(({date,label,x,y,color})=>
     '<circle cx="'+x+'" cy="'+y+'" r="5" fill="'+color+'"><title>'+bazaarDateLabel(date)+' · '+label+'</title></circle>'+
     '<text class="bazaar-trend-value" x="'+x+'" y="'+(y-11)+'" fill="'+color+'">'+label+'</text>'+
-    '<text class="bazaar-trend-date" x="'+x+'" y="174">'+bazaarDateLabel(date).slice(0,5)+'</text>').join('');
-  return '<p class="bazaar-trend-total">पखवाड़े का कुल <strong>'+money(amount)+'</strong></p>'+
-    '<div class="bazaar-trend-scroll"><svg width="'+width+'" viewBox="0 0 '+width+' 188" role="img" aria-label="चुने हुए पखवाड़े की दैनिक वसूली का रुझान">'+
+    '<text class="bazaar-trend-date" x="'+x+'" y="'+(height-14)+'">'+bazaarDateLabel(date).slice(0,5)+'</text>').join('');
+  return '<div class="bazaar-trend-scroll"><svg width="'+width+'" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+axisLabel+'">'+
     '<line x1="12" y1="'+zero+'" x2="'+(width-12)+'" y2="'+zero+'" stroke="#7288a2" stroke-dasharray="4 5"/>'+
-    '<g stroke-width="3" stroke-linecap="round">'+line+'</g>'+markers+'</svg></div>'+
+    '<g stroke-width="3" stroke-linecap="round">'+line+'</g>'+markers+'</svg></div>';
+}
+function bazaarTrendChart({days,amount}) {
+  return '<p class="bazaar-trend-total">पखवाड़े का कुल <strong>'+money(amount)+'</strong></p>'+
+    dailyCollectionTrend(days,{axisLabel:'चुने हुए पखवाड़े की दैनिक वसूली का रुझान'})+
     '<details><summary>तारीख़वार रकम</summary><ul>'+days.map(({date,amount})=>
       '<li>'+bazaarDateLabel(date)+' <strong>'+money(amount)+'</strong></li>').join('')+'</ul></details>';
+}
+function rentDailyCollections() {
+  const to=ledger.today;
+  const from=shiftBazaarDate(to,-6);
+  const totals=new Map(bazaarDates({from,to}).map(date=>[date,0]));
+  for (const payment of ledger.payments) {
+    const date=payment.paid_on.slice(0,10);
+    if (totals.has(date)) totals.set(date,totals.get(date)+payment.amount);
+  }
+  const days=[...totals].map(([date,amount])=>({date,amount}));
+  return '<section class="panel rent-daily-trend"><h2>दैनिक किराया वसूली <small>पिछले 7 दिन</small></h2>'+
+    dailyCollectionTrend(days,{axisLabel:'पिछले सात दिनों में जमा किराया',height:128})+'</section>';
 }
 function bindBazaarPeriodTrend(output,summary,range) {
   const periods=bazaarMonthPeriods(summary,range);
@@ -1360,13 +1375,13 @@ function render(error = '') {
     ],money);
     const cards = [['किरायेदार प्रबंधन','किरायेदार जोड़ें, आवंटन करें, संदेश भेजें','♙','tenants'],
       ['मासिक किराया','किराया जमा करें और बकाया देखें','₹','rent'],['किराये की रसीदें','भुगतान देखें और रसीद प्रिंट करें','▤','receipts']];
-    root.innerHTML = '<section class="panel">'+toolbar('किराये का सारांश','<a href="#rent" class="button action-pay">किराया जमा करें</a>')+'<div class="metrics">'+
+    root.innerHTML = '<section class="panel">'+toolbar('किराये का सारांश',action('dashboard-payment','','किराया जमा करें','pay'))+'<div class="metrics">'+
       renderMetrics(metrics)+'</div></section>'+
       '<div class="rent-charts">'+charts+'</div>'+
       '<div class="grid dashboard-grid"><section class="card"><span class="icon" aria-hidden="true">▦</span><h2>मार्केट और दुकानें</h2>'+
       '<nav class="catalog-tabs" aria-label="मार्केट और दुकानें"><a class="button" href="#shop-markets">मार्केट <strong>'+activeMarkets().length+'</strong></a>'+
       '<a class="button" href="#shops">दुकानें <strong>'+activeShops().length+'</strong></a></nav></section>'+cards.map(([title,description,icon,target])=>'<a class="card" href="#'+target+'"><span class="icon" aria-hidden="true">'+icon+'</span><h2>'+title+'</h2><p>'+description+'</p></a>').join('')+
-      '</div>';
+      '</div>'+rentDailyCollections();
     return;
   }
   const isMarketPage = route==='markets';
@@ -1872,6 +1887,7 @@ root.addEventListener('click',async event=>{
       (suggestedMonth<lastPaidMonth?lastPaidMonth:suggestedMonth)+'" required></label>'+passwordField,
       'end-lease',d=>({...d,id}),'आवंटन समाप्त करें');
   }
+  if (name==='dashboard-payment') openDashboardPayment();
   if (['payment','opening-payment','tenant-payment'].includes(name)) openTenantPayment(name,id);
   if (name==='print-defaulters') {
     const compactClass=tenantDueRows.length>80?'due-report-extra-compact':tenantDueRows.length>35?'due-report-compact':'';
@@ -2358,7 +2374,27 @@ function receiptActionFor(leaseId,period) {
 function paymentCategory(period,current) {
   return period==='opening' || period<current ? 'arrears' : period===current ? 'current' : 'advance';
 }
-function openTenantPayment(name,id,shopId='') {
+function openDashboardPayment() {
+  const due=tenantOutstandingData(ledger.today.slice(0,7))
+    .sort((a,b)=>a.name.localeCompare(b.name,'hi'));
+  modal.innerHTML='<h2>किराया जमा करें</h2>'+
+    (due.length?'<form><label>किरायेदार चुनें<select name="renter" required><option value="">किरायेदार चुनें</option>'+
+      due.map((row,index)=>'<option value="'+index+'">'+escape(row.name+(row.phone?' · '+formatMobile(row.phone):'')+
+        ' · '+row.shops.map(item=>item.shop).join(', '))+' · '+money(row.total)+'</option>').join('')+
+      '</select></label><button class="primary" type="submit">पूरा बकाया भरें</button></form>':
+      '<p>किसी किरायेदार का किराया बकाया नहीं है।</p>')+
+    '<button type="button" id="cancel">बंद करें</button>';
+  modal.querySelector('#cancel').onclick=()=>modal.close();
+  const form=modal.querySelector('form');
+  if (form) form.onsubmit=event=>{
+    event.preventDefault();
+    const row=due[Number(new FormData(form).get('renter'))];
+    modal.close();
+    openTenantPayment(row.id?'tenant-payment':'payment',row.id||row.leaseId,'',true);
+  };
+  modal.showModal();
+}
+function openTenantPayment(name,id,shopId='',fillDue=false) {
   const combined = name==='tenant-payment';
   const leases = combined
     ? ledger.leases.filter(l=>l.tenant_id===id && (!shopId || l.shop_id===shopId)).sort(compareLeaseShops)
@@ -2418,6 +2454,10 @@ function openTenantPayment(name,id,shopId='') {
   const advanceButton = modal.querySelector('#select-advance');
   const fieldsIncluded = fields=>fields.every(input=>
     Math.round(Number(input.value||0)*100)>=Math.round(Number(input.max||0)*100));
+  if (fillDue) {
+    for (const input of [...arrearsFields,...currentFields]) input.value=input.max;
+    fillStatus.textContent='चालू माह तक का पूरा बकाया भर दिया गया है।';
+  }
   const updatePaymentButtons = () => {
     if (arrearsButton) arrearsButton.disabled=!arrearsFields.length;
     if (currentButton) currentButton.disabled=!currentFields.length || !fieldsIncluded(arrearsFields);
