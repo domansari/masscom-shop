@@ -9,6 +9,7 @@ const managementNav = document.querySelector('#management-nav');
 const rentNav = document.querySelector('#rent-nav');
 const marketNav = document.querySelector('#market-nav');
 const rentNavigation = document.querySelector('#rent-navigation');
+const rentShell = document.querySelector('#rent-shell');
 const rentDashboardHeading = document.querySelector('#rent-dashboard-heading');
 const shopSubnav = document.querySelector('#shop-subnav');
 const tenantSubnav = document.querySelector('#tenant-subnav');
@@ -308,9 +309,9 @@ function dashboardHero(title) {
       '<line id="clock-second" class="clock-second" x1="40" y1="46" x2="40" y2="13"/>'+
       '<circle class="clock-pin" cx="40" cy="40" r="3"/></svg><time id="date"></time></div></div>';
 }
-function startDashboardClock() {
-  const hands = ['hour','minute','second'].map(name=>document.querySelector('#clock-'+name));
-  const date = document.querySelector('#date');
+function startDashboardClock(container=root) {
+  const hands = ['hour','minute','second'].map(name=>container.querySelector('#clock-'+name));
+  const date = container.querySelector('#date');
   const tick = ()=>{
     const now = new Date();
     const parts = Object.fromEntries(clockFormat.formatToParts(now).map(({type,value})=>[type,Number(value)]));
@@ -936,9 +937,7 @@ function render(error = '') {
   logout.hidden = !ledger;
   loginBrand.hidden = Boolean(ledger);
   managementNav.hidden = !ledger;
-  rentNavigation.hidden = true;
-  rentDashboardHeading.hidden = true;
-  rentDashboardHeading.replaceChildren();
+  rentShell.hidden = true;
   if (!ledger) {
     const authRoute=location.hash.slice(1);
     if (authRoute==='forgot-password') {
@@ -973,13 +972,15 @@ function render(error = '') {
     else tab.removeAttribute('aria-current');
   }
   if (activeNav===rentNav) {
+    if (!rentDashboardHeading.firstElementChild) rentDashboardHeading.innerHTML=dashboardHero('दुकान किराया प्रबंधन');
+    rentShell.hidden=false;
+    startDashboardClock(rentDashboardHeading);
     const isShopSection=['shop-markets','shops'].includes(route) || (route.startsWith('tenant/') && route.endsWith('/shops'));
     const isTenantSection=!isShopSection && (route==='tenants' || /^(tenants|tenant|deposit-return)\//.test(route) || route==='deposits');
     const currentTab=isShopSection?'shop-markets':isTenantSection?'tenants':route||'dashboard';
     const currentTenantTab=route.startsWith('tenants/')?route:
       route.startsWith('deposit-return/')||route==='deposits'?'tenants/deposits':
       route.endsWith('/former')?'tenants/former':'tenants';
-    rentNavigation.hidden=false;
     shopSubnav.hidden=!isShopSection;
     tenantSubnav.hidden=!isTenantSection;
     for (const link of rentNavigation.querySelectorAll('a')) {
@@ -996,11 +997,11 @@ function render(error = '') {
         nav.scrollLeft+=target.left<row.left?target.left-row.left:Math.max(0,target.right-row.right);
       }
     }
-  }
+  } else rentDashboardHeading.replaceChildren();
   if (route==='shop-backup' || route==='settings') {
-    root.innerHTML=dashboardHero(route==='settings'?'दुकान किराया प्रबंधन':'बाज़ार प्रबंधन')+shopBackupPanel();
+    root.innerHTML=(route==='shop-backup'?dashboardHero('बाज़ार प्रबंधन'):'')+shopBackupPanel();
     bindShopBackup();
-    startDashboardClock();
+    if (route==='shop-backup') startDashboardClock();
     return;
   }
   if (route==='bazaar-summary') {
@@ -1328,8 +1329,6 @@ function render(error = '') {
     ],money);
     const cards = [['किरायेदार प्रबंधन','किरायेदार जोड़ें, आवंटन करें, संदेश भेजें','♙','tenants'],
       ['मासिक किराया','किराया जमा करें और बकाया देखें','₹','rent'],['किराये की रसीदें','भुगतान देखें और रसीद प्रिंट करें','▤','receipts']];
-    rentDashboardHeading.innerHTML=dashboardHero('दुकान किराया प्रबंधन');
-    rentDashboardHeading.hidden=false;
     root.innerHTML = '<section class="panel">'+toolbar('किराये का सारांश','<a href="#rent" class="button action-pay">किराया जमा करें</a>')+'<div class="metrics">'+
       renderMetrics(metrics)+'</div></section>'+
       '<div class="rent-charts">'+charts+'</div>'+
@@ -1337,7 +1336,6 @@ function render(error = '') {
       '<nav class="catalog-tabs" aria-label="मार्केट और दुकानें"><a class="button" href="#shop-markets">मार्केट <strong>'+activeMarkets().length+'</strong></a>'+
       '<a class="button" href="#shops">दुकानें <strong>'+activeShops().length+'</strong></a></nav></section>'+cards.map(([title,description,icon,target])=>'<a class="card" href="#'+target+'"><span class="icon" aria-hidden="true">'+icon+'</span><h2>'+title+'</h2><p>'+description+'</p></a>').join('')+
       '</div>';
-    startDashboardClock();
     return;
   }
   const isMarketPage = route==='markets';
