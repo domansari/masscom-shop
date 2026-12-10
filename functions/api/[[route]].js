@@ -3,6 +3,19 @@ import {ensureBackupTables,ensureReceiptArtwork,ensureReceiptEditColumns,ensureD
 const sessionCookie = 'shop_session';
 const day = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata'}).format(new Date());
 const monthValid = value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+
+// Require each billable month and the opening balance to be paid independently.
+const leasePaidThrough = lastMonth => `
+  AND opening <= COALESCE((SELECT SUM(amount) FROM payments
+    WHERE lease_id=leases.id AND month='opening'),0)
+  AND (rent=0 OR (
+    SELECT COUNT(*) FROM (
+      SELECT month FROM payments WHERE lease_id=leases.id
+        AND month BETWEEN leases.start_month AND ${lastMonth}
+      GROUP BY month HAVING SUM(amount)>=leases.rent
+    )
+  ) = (CAST(substr(${lastMonth},1,4) AS INTEGER)-CAST(substr(start_month,1,4) AS INTEGER))*12
+    + CAST(substr(${lastMonth},6,2) AS INTEGER)-CAST(substr(start_month,6,2) AS INTEGER)+1)`;
 const dateValid = value => /^\d{4}-\d{2}-\d{2}$/.test(value) &&
   Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value;
 
@@ -1144,36 +1157,42 @@ export async function onRequest({request,env}) {
       return send({ok:true});
     }
     if (method === 'POST' && route === 'return-deposit') {
+      const leaseId = text(data.id,120);
       const description = text(data.description,1000);
       const attachment = typeof data.attachment_data==='string' ? data.attachment_data : '';
       const attachmentName = text(data.attachment_name,120);
-      if (!dateValid(data.returned_on) || data.returned_on>day()) {
+      if (!leaseId || !dateValid(data.returned_on) || data.returned_on>day()) {
         return send({error:'वापसी की सही तारीख चुनें।'},400);
       }
       if (description.length<3 || !attachment || attachment.length>260000 || !/^data:(image\/(jpeg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/]+=*$/.test(attachment) || !attachmentName) {
         return send({error:'वापसी का विवरण लिखें और हस्ताक्षरित रसीद की JPG, PNG, WebP या PDF फ़ाइल जोड़ें (छोटी फ़ाइल, अधिकतम लगभग 190 KB)।'},400);
       }
+      const returnMonth = data.returned_on.slice(0,7);
+      const lastMonth = 'COALESCE(leases.end_month,?2)';
       const [result] = await db.batch([
-        db.prepare(`UPDATE leases SET deposit_returned_on=? WHERE id=?
-          AND deposit>0 AND deposit_returned_on IS NULL AND (end_month IS NULL OR EXISTS (SELECT 1 FROM deposit_return_cancellations c WHERE c.lease_id=leases.id))
-          AND start_month<=substr(?,1,7)`).bind(data.returned_on,data.id,data.returned_on),
+        db.prepare(`UPDATE leases SET deposit_returned_on=?1,end_month=${lastMonth} WHERE id=?3
+          AND deposit>0 AND deposit_returned_on IS NULL AND ${lastMonth}<=?2
+          AND start_month<=${lastMonth}
+          AND NOT EXISTS (SELECT 1 FROM deposit_returns WHERE lease_id=leases.id)
+          AND NOT EXISTS (SELECT 1 FROM payments WHERE lease_id=leases.id AND month!='opening' AND month>${lastMonth})
+          ${leasePaidThrough(lastMonth)}`).bind(data.returned_on,returnMonth,leaseId),
         db.prepare(`INSERT INTO deposit_returns (lease_id,returned_on,description,attachment_data,attachment_name)
-          SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM leases WHERE id=? AND deposit_returned_on=? AND deposit>0)
-          AND NOT EXISTS (SELECT 1 FROM deposit_returns WHERE lease_id=?)`)
-          .bind(data.id,data.returned_on,description,attachment,attachmentName,data.id,data.returned_on,data.id)
+          SELECT ?,?,?,?,? WHERE changes()=1`)
+          .bind(leaseId,data.returned_on,description,attachment,attachmentName)
       ]);
-      if (!result.meta.changes) return send({error:'वापसी दर्ज नहीं हुई। किरायेदारी और तारीख जाँचें।'},409);
+      if (!result.meta.changes) return send({error:'वापसी दर्ज नहीं हुई। इस दुकान का शुरुआती बकाया और अंतिम माह तक का पूरा किराया जमा होना चाहिए। वापसी की तारीख, आगे के माह का भुगतान और मौजूदा वापसी रिकॉर्ड भी जाँचें।'},409);
       return send({ok:true});
     }
     if (method === 'POST' && route === 'end-lease') {
       const active = await db.prepare('SELECT deposit,deposit_returned_on FROM leases WHERE id=? AND end_month IS NULL').bind(data.id).first();
       if (active?.deposit>0 && !active.deposit_returned_on) return send({error:'पहले सुरक्षा राशि की वापसी दर्ज करें।'},409);
       if (!monthValid(data.end_month)) return send({error:'किराये का अंतिम महीना चुनें।'},400);
-      const result = await db.prepare(`UPDATE leases SET end_month=? WHERE id=? AND end_month IS NULL AND start_month<=?
+      const result = await db.prepare(`UPDATE leases SET end_month=?1 WHERE id=?2 AND end_month IS NULL AND start_month<=?1
         AND (deposit=0 OR deposit_returned_on IS NOT NULL)
-        AND NOT EXISTS (SELECT 1 FROM payments WHERE lease_id=leases.id AND month!='opening' AND month>?)`)
-        .bind(data.end_month,data.id,data.end_month,data.end_month).run();
-      if (!result.meta.changes) return send({error:'अंतिम महीना, शुरुआती महीने और दर्ज भुगतानों के महीनों से पहले का नहीं हो सकता।'},409);
+        AND NOT EXISTS (SELECT 1 FROM payments WHERE lease_id=leases.id AND month!='opening' AND month>?1)
+        ${leasePaidThrough('?1')}`)
+        .bind(data.end_month,data.id).run();
+      if (!result.meta.changes) return send({error:'आवंटन बंद नहीं हुआ। इस दुकान का शुरुआती बकाया और अंतिम माह तक का पूरा किराया जमा करें। अंतिम माह शुरुआती माह या दर्ज भुगतान के माह से पहले नहीं हो सकता।'},409);
       return send({ok:true});
     }
     if (method === 'POST' && route === 'edit-receipt') {
