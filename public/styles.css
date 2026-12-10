@@ -407,6 +407,12 @@ dialog:has(.rent-receipt-preview){width:min(780px,calc(100% - 24px));max-height:
   position:absolute;right:0;top:0;margin:0;color:#111;font-family:Georgia,'Times New Roman',serif;
   font-style:italic;font-weight:700;font-size:clamp(1.5rem,5.5vw,3.1rem);line-height:1
 }
+.deposit-receipt-heading{
+  grid-template-columns:minmax(0,24%) minmax(0,1fr);
+  justify-items:start;column-gap:clamp(8px,3vw,24px)
+}
+.deposit-receipt-heading img{width:100%}
+.deposit-receipt-heading h2{position:static;font-size:clamp(.95rem,3.2vw,1.55rem);line-height:1.15}
 .rent-receipt-paper p{margin:0;color:inherit}
 .rent-receipt-paper .receipt-edited{padding:.35em .8em;text-align:center;font-size:.8em}
 dialog:has(#receipt-edit-items){width:min(700px,calc(100% - 24px));max-height:90vh}
@@ -446,6 +452,8 @@ dialog:has(#receipt-edit-items){width:min(700px,calc(100% - 24px));max-height:90
   .rent-receipt-heading{min-height:34mm}
   .rent-receipt-heading h2{font-size:34pt}
   .rent-receipt-heading img{width:38mm;max-width:none}
+  .deposit-receipt-heading{grid-template-columns:38mm minmax(0,1fr);column-gap:6mm}
+  .deposit-receipt-heading h2{font-size:17pt}
   .rent-receipt-formline{margin-top:8mm}
 }
 
