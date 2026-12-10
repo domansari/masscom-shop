@@ -445,18 +445,22 @@ function bazaarMonthChart(summary,range) {
 function bazaarTrendChart({days,amount}) {
   const low=Math.min(0,...days.map(day=>day.amount));
   const high=Math.max(0,...days.map(day=>day.amount));
-  const y=value=>136-(value-low)/(high-low||1)*110;
+  const y=value=>144-(value-low)/(high-low||1)*110;
   const zero=y(0);
   const colors=['#49dcb1','#79b8ff','#f9c76b','#ce98ff','#fb8ab4','#65dfe6','#a4db70','#ff9b77','#9ba9ff','#f8e281','#c8a08a'];
-  const points=days.map(({date,amount},i)=>({date,amount,x:24+i*572/Math.max(1,days.length-1),y:y(amount),color:colors[i]}));
+  const labels=days.map(day=>money(day.amount));
+  const spacing=Math.max(68,...labels.map(label=>label.length*8+12));
+  const width=spacing*days.length;
+  const points=days.map(({date,amount},i)=>({date,label:labels[i],x:spacing*(i+.5),y:y(amount),color:colors[i]}));
   const line=points.map(({x,y},i)=>i?'<line x1="'+points[i-1].x+'" y1="'+points[i-1].y+'" x2="'+x+'" y2="'+y+'" stroke="'+points[i].color+'"/>':'').join('');
-  const markers=points.map(({date,amount,x,y,color})=>
-    '<circle cx="'+x+'" cy="'+y+'" r="5" fill="'+color+'"><title>'+bazaarDateLabel(date)+' · '+money(amount)+'</title></circle>'+
-    '<text x="'+x+'" y="162">'+date.slice(8)+'</text>').join('');
+  const markers=points.map(({date,label,x,y,color})=>
+    '<circle cx="'+x+'" cy="'+y+'" r="5" fill="'+color+'"><title>'+bazaarDateLabel(date)+' · '+label+'</title></circle>'+
+    '<text class="bazaar-trend-value" x="'+x+'" y="'+(y-11)+'" fill="'+color+'">'+label+'</text>'+
+    '<text class="bazaar-trend-date" x="'+x+'" y="174">'+bazaarDateLabel(date).slice(0,5)+'</text>').join('');
   return '<p class="bazaar-trend-total">पखवाड़े का कुल <strong>'+money(amount)+'</strong></p>'+
-    '<svg viewBox="0 0 620 174" role="img" aria-label="चुने हुए पखवाड़े की दैनिक वसूली का रुझान">'+
-    '<line x1="24" y1="'+zero+'" x2="596" y2="'+zero+'" stroke="#7288a2" stroke-dasharray="4 5"/>'+
-    '<g stroke-width="3" stroke-linecap="round">'+line+'</g>'+markers+'</svg>'+
+    '<div class="bazaar-trend-scroll"><svg width="'+width+'" viewBox="0 0 '+width+' 188" role="img" aria-label="चुने हुए पखवाड़े की दैनिक वसूली का रुझान">'+
+    '<line x1="12" y1="'+zero+'" x2="'+(width-12)+'" y2="'+zero+'" stroke="#7288a2" stroke-dasharray="4 5"/>'+
+    '<g stroke-width="3" stroke-linecap="round">'+line+'</g>'+markers+'</svg></div>'+
     '<details><summary>तारीख़वार रकम</summary><ul>'+days.map(({date,amount})=>
       '<li>'+bazaarDateLabel(date)+' <strong>'+money(amount)+'</strong></li>').join('')+'</ul></details>';
 }
@@ -777,10 +781,12 @@ function bindBazaarRegister() {
     const results=await Promise.all(cells.filter(input=>pending.has(input) || input.value!==input.defaultValue || !input.validity.valid).map(saveCell));
     return results.every(Boolean);
   }
-  document.querySelector('#bazaar-backup-tab')?.addEventListener('click',async event=>{
-    event.preventDefault();
-    if (await saveChanges()) location.hash='shop-backup';
-  });
+  for (const link of bazaarMainNav.querySelectorAll('a:not([href="#markets"])')) {
+    link.onclick=async event=>{
+      event.preventDefault();
+      if (await saveChanges()) location.hash=link.hash;
+    };
+  }
   panel.addEventListener('input',event=>{
     if (event.target.matches('[data-bazaar-date]')) updateBazaarTotals(panel);
   });
@@ -826,9 +832,6 @@ function bindBazaarRegister() {
   }));
 }
 
-function shopBackupLink() {
-  return ' <a class="button" id="bazaar-backup-tab" href="#shop-backup" title="बैकअप और रिस्टोर" aria-label="बैकअप और रिस्टोर">⚙</a>';
-}
 function shopBackupPanel() {
   const from=(bazaarRange??defaultBazaarRange()).from;
   const to=(bazaarRange??defaultBazaarRange()).to;
@@ -988,6 +991,7 @@ function render(error = '') {
     if (tab===activeNav) tab.setAttribute('aria-current','location');
     else tab.removeAttribute('aria-current');
   }
+  for (const link of bazaarMainNav.querySelectorAll('a')) link.onclick=null;
   const isRent=activeNav===rentNav;
   const heading=isRent?'दुकान किराया प्रबंधन':'बाज़ार प्रबंधन';
   if (rentDashboardHeading.dataset.title!==heading) {
@@ -1035,8 +1039,7 @@ function render(error = '') {
     return;
   }
   if (route==='bazaar-summary') {
-    root.innerHTML='<section class="panel market-summary bazaar-report"><div class="toolbar"><h2>बाज़ार वसूली का सारांश</h2>'+
-      '<a class="button" href="#markets">बाज़ार वसूली रजिस्टर</a>'+shopBackupLink()+'</div>'+
+    root.innerHTML='<section class="panel market-summary bazaar-report"><div class="toolbar"><h2>बाज़ार वसूली का सारांश</h2></div>'+
       '<form id="bazaar-report-filter"><label>साल<input type="number" name="year" min="1000" max="9998" step="1" required value="'+ledger.today.slice(0,4)+'"></label>'+
       '<label>महीना<select name="month">'+
       ['जनवरी','फ़रवरी','मार्च','अप्रैल','मई','जून','जुलाई','अगस्त','सितंबर','अक्टूबर','नवंबर','दिसंबर'].map((label,index)=>{
@@ -1368,7 +1371,7 @@ function render(error = '') {
   }
   const isMarketPage = route==='markets';
   const pageHeader = isMarketPage
-    ? '<section class="panel market-summary">'+toolbar('बाज़ार का सारांश','<a class="button" href="#bazaar-summary">विस्तृत वसूली सारांश</a>'+shopBackupLink())+
+    ? '<section class="panel market-summary">'+toolbar('बाज़ार का सारांश')+
       '<div id="bazaar-quick-summary">'+bazaarSummaryContent(bazaarSummary,bazaarRange??defaultBazaarRange())+'</div></section>'
     : '';
   root.innerHTML = pageHeader+(isMarketPage ? body : '<section class="panel">'+body+'</section>');
