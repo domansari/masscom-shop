@@ -435,20 +435,35 @@ function bazaarMonthChart(summary,range) {
   return '<figure class="bazaar-month-donut"><figcaption>महीने की वसूली <small>खर्च घटाकर</small></figcaption>'+
     bazaarDonutOverview(periods.map(period=>({...period,label:period.label+' तारीख़'})),summary.month,'महीने का कुल')+
     '<div class="bazaar-date-breakdown">'+details+'</div></figure>'+
-    '<figure class="bazaar-month-donut bazaar-fortnight-donut"><figcaption>पखवाड़े की वसूली <small>खर्च घटाकर</small></figcaption>'+
-    '<label>पखवाड़ा<select id="bazaar-donut-period">'+periods.map((period,index)=>
+    '<figure class="bazaar-month-donut bazaar-period-trend"><figcaption>पखवाड़े की वसूली का रुझान <small>खर्च घटाकर</small></figcaption>'+
+    '<label>पखवाड़ा<select id="bazaar-trend-period">'+periods.map((period,index)=>
       '<option value="'+index+'">'+period.label+' तारीख़</option>').join('')+'</select></label>'+
-    '<div id="bazaar-period-donut-output"></div></figure>';
+    '<div id="bazaar-period-trend-output"></div></figure>';
 }
-function bindBazaarPeriodDonut(output,summary,range) {
-  const periods=bazaarMonthPeriods(summary,range);
-  const select=output.querySelector('#bazaar-donut-period');
-  const chart=output.querySelector('#bazaar-period-donut-output');
+function bazaarTrendChart({days,amount}) {
+  const low=Math.min(0,...days.map(day=>day.amount));
+  const high=Math.max(0,...days.map(day=>day.amount));
+  const y=value=>136-(value-low)/(high-low||1)*110;
+  const zero=y(0);
   const colors=['#49dcb1','#79b8ff','#f9c76b','#ce98ff','#fb8ab4','#65dfe6','#a4db70','#ff9b77','#9ba9ff','#f8e281','#c8a08a'];
+  const points=days.map(({date,amount},i)=>({date,amount,x:24+i*572/Math.max(1,days.length-1),y:y(amount),color:colors[i]}));
+  const line=points.map(({x,y},i)=>i?'<line x1="'+points[i-1].x+'" y1="'+points[i-1].y+'" x2="'+x+'" y2="'+y+'" stroke="'+points[i].color+'"/>':'').join('');
+  const markers=points.map(({date,amount,x,y,color})=>
+    '<circle cx="'+x+'" cy="'+y+'" r="5" fill="'+color+'"><title>'+bazaarDateLabel(date)+' · '+money(amount)+'</title></circle>'+
+    '<text x="'+x+'" y="162">'+date.slice(8)+'</text>').join('');
+  return '<p class="bazaar-trend-total">पखवाड़े का कुल <strong>'+money(amount)+'</strong></p>'+
+    '<svg viewBox="0 0 620 174" role="img" aria-label="चुने हुए पखवाड़े की दैनिक वसूली का रुझान">'+
+    '<line x1="24" y1="'+zero+'" x2="596" y2="'+zero+'" stroke="#7288a2" stroke-dasharray="4 5"/>'+
+    '<g stroke-width="3" stroke-linecap="round">'+line+'</g>'+markers+'</svg>'+
+    '<details><summary>तारीख़वार रकम</summary><ul>'+days.map(({date,amount})=>
+      '<li>'+bazaarDateLabel(date)+' <strong>'+money(amount)+'</strong></li>').join('')+'</ul></details>';
+}
+function bindBazaarPeriodTrend(output,summary,range) {
+  const periods=bazaarMonthPeriods(summary,range);
+  const select=output.querySelector('#bazaar-trend-period');
+  const chart=output.querySelector('#bazaar-period-trend-output');
   const renderPeriod=()=>{
-    const period=periods[Number(select.value)];
-    const parts=period.days.map(({date,amount},i)=>({label:bazaarDateLabel(date).slice(0,5),amount,color:colors[i]}));
-    chart.innerHTML=bazaarDonutOverview(parts,period.amount,'पखवाड़े का कुल');
+    chart.innerHTML=bazaarTrendChart(periods[Number(select.value)]);
   };
   if (range.from.slice(0,7)===ledger.today.slice(0,7)) {
     select.value=String(Math.min(2,Math.floor((Number(ledger.today.slice(8))-1)/10)));
@@ -486,7 +501,7 @@ function bindBazaarReport() {
       const summary=await api('bazaar-register?'+new URLSearchParams({...range,day:range.from,summary:'1',chart:'month'}));
       if (current!==request || !output.isConnected) return;
       output.innerHTML=bazaarSummaryContent(summary,range,selectedMonth);
-      bindBazaarPeriodDonut(output,summary,range);
+      bindBazaarPeriodTrend(output,summary,range);
       status.textContent='';
     } catch (failure) {
       if (current===request && output.isConnected) status.textContent=failure.message;
