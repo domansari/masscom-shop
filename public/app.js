@@ -1985,20 +1985,29 @@ function rentReceiptMarkup(receipt) {
   const date=String(receipt.paid_on).slice(0,10).split('-').reverse().join('/');
   const amount=Number(receipt.amount/100).toLocaleString('en-IN',{minimumFractionDigits:receipt.amount%100?2:0,maximumFractionDigits:2})+'/-';
   const amountValue='<strong class="receipt-value-amount" style="--amount-length:'+amount.length+'"><span>'+amount+'</span></strong>';
+  const artwork=(alt)=>'<img src="/api/rent-receipt-artwork" width="1343" height="784" alt="'+alt+'">';
   if (ledger.receipt_artwork && !isDeposit) {
-    const artwork='<img src="/api/rent-receipt-artwork" width="1343" height="784" alt="किराया रसीद का मूल फॉर्म">';
+    const rentArtwork=artwork('किराया रसीद का मूल फॉर्म');
     return '<article class="rent-receipt-paper rent-receipt-signed">'+
-      '<div class="rent-receipt-overlay receipt-art-top">'+artwork+
+      '<div class="rent-receipt-overlay receipt-art-top">'+rentArtwork+
       '<strong class="receipt-value-number">'+escape(displayId)+'</strong>'+
       '<strong class="receipt-value-date">'+escape(date)+'</strong>'+
       '<strong class="receipt-value-tenant">'+escape(renter?.name||rental.tenant)+'</strong></div>'+
       '<div class="receipt-period-lines"><div><b>माह</b><strong>'+escape(periods)+'</strong></div>'+
       '<div><b>दुकान संख्या</b><strong>'+escape(shops)+'</strong></div>'+
       '<small class="receipt-month-count">'+monthCount+'</small></div>'+
-      '<div class="rent-receipt-overlay receipt-art-bottom">'+artwork+amountValue+'</div>'+edited+'</article>';
+      '<div class="rent-receipt-overlay receipt-art-bottom">'+rentArtwork+amountValue+'</div>'+edited+'</article>';
   }
+  const useDepositArtwork=isDeposit && ledger.receipt_artwork;
+  const logo=useDepositArtwork
+    ? '<div class="deposit-receipt-art deposit-receipt-logo">'+artwork('लोगो')+'</div>'
+    : '<img src="/dashboard-logo.png" alt="लोगो" width="145" height="104">';
+  const signatures=useDepositArtwork
+    ? '<div class="deposit-receipt-art deposit-receipt-signatures">'+artwork('प्राप्तकर्ता और अधिकृत हस्ताक्षर')+'</div>'
+    : '<div class="rent-receipt-signature"><span aria-hidden="true"></span><b>हस्ताक्षर प्राप्तकर्ता</b></div>'+
+      '<div class="rent-receipt-signature"><small>हस्ताक्षर</small><span aria-hidden="true"></span><b>अब्दुल मालिक अंसारी</b></div>';
   return '<article class="rent-receipt-paper"><div class="rent-receipt-heading'+(isDeposit?' deposit-receipt-heading':'')+'">'+
-    (isDeposit?'<img src="/abc.png" alt="लोगो" width="104" height="104">':'<img src="/dashboard-logo.png" alt="लोगो" width="145" height="104">')+
+    logo+
     '<h2>'+(isDeposit?'Security Deposit Receipt':'Receipt')+'</h2></div>'+
     '<div class="rent-receipt-reference"><p>नं <strong class="receipt-value-number">'+escape(displayId)+'</strong></p>'+
     '<p>दिनांक <strong>'+escape(date)+'</strong></p></div>'+
@@ -2010,8 +2019,7 @@ function rentReceiptMarkup(receipt) {
     '<p class="rent-receipt-method">'+escape(methods[receipt.method]||receipt.method)+
     (receipt.transaction_id?' · '+(isDeposit?'संदर्भ':'UPI संदर्भ')+' '+escape(receipt.transaction_id):'')+'</p>'+
     '<footer><div class="rent-receipt-amount"><span>₹</span>'+amountValue+'</div>'+
-    '<div class="rent-receipt-signature"><span aria-hidden="true"></span><b>हस्ताक्षर प्राप्तकर्ता</b></div>'+
-    '<div class="rent-receipt-signature"><small>हस्ताक्षर</small><span aria-hidden="true"></span><b>अब्दुल मालिक अंसारी</b></div></footer>'+edited+'</article>';
+    signatures+'</footer>'+edited+'</article>';
 }
 function showWhatsAppResponse(title,message,back) {
   modal.innerHTML='<h2>'+escape(title)+'</h2><p role="status">'+escape(message)+'</p>'+
@@ -2167,6 +2175,7 @@ async function createRentReceiptPdf(paper) {
       ctx.beginPath();
       ctx.rect(clip.left,clip.top,clip.width,clip.height);
       ctx.clip();
+      ctx.filter=getComputedStyle(img).filter;
       ctx.drawImage(img,rect.left,rect.top,rect.width,rect.height);
       ctx.restore();
     }
@@ -2266,8 +2275,7 @@ function openRentReceipt(id,confirmOnSave=false,isDeposit=false) {
       button.disabled=true;
       try {
         out.innerHTML=markup;
-        const artwork=out.querySelector('.rent-receipt-overlay img');
-        if (artwork) await artwork.decode();
+        await Promise.all([...out.querySelectorAll('img')].map(img=>img.decode()));
         window.print();
       } catch {
         modal.querySelector('[role=status]').textContent='रसीद का नमूना नहीं खुला। फिर कोशिश करें।';
