@@ -6,8 +6,8 @@
   <link rel="icon" type="image/png" href="/abc.png">
 <link rel="apple-touch-icon" href="/abc.png">
   <title>मासकॉम दुकान किराया प्रबंधन</title>
-  <link rel="stylesheet" href="/styles.css?v=deposit-signed-artwork-v2">
-  <script type="module" src="/app.js?v=deposit-signed-artwork-v1"></script>
+  <link rel="stylesheet" href="/styles.css?v=rent-navigation-v1">
+  <script type="module" src="/app.js?v=rent-navigation-v1"></script>
 </head>
 <body>
   <header>
@@ -20,6 +20,28 @@
       <button id="logout" hidden>लॉग आउट</button>
     </div>
   </header>
+  <div id="rent-navigation" hidden>
+    <nav class="rent-nav-row" aria-label="किराया प्रबंधन">
+      <a href="#dashboard">डैशबोर्ड</a>
+      <a href="#shop-markets">मार्केट और दुकानें</a>
+      <a href="#tenants">किरायेदार प्रबंधन</a>
+      <a href="#rent">मासिक किराया</a>
+      <a href="#receipts">रसीदें</a>
+      <a href="#online-payments">ऑनलाइन भुगतान</a>
+      <a class="rent-nav-settings" href="#settings"><span aria-hidden="true">⚙</span> सेटिंग</a>
+    </nav>
+    <nav class="rent-nav-row rent-nav-sub" id="shop-subnav" aria-label="मार्केट और दुकानें" hidden>
+      <a href="#shop-markets">मार्केट</a>
+      <a href="#shops">दुकानें</a>
+    </nav>
+    <nav class="rent-nav-row rent-nav-sub" id="tenant-subnav" aria-label="किरायेदार प्रबंधन" hidden>
+      <a href="#tenants">किरायेदार</a>
+      <a href="#tenants/defaulters">बकायेदार</a>
+      <a href="#tenants/leases">किरायेदारी का रिकॉर्ड</a>
+      <a href="#tenants/deposits">सुरक्षा राशि</a>
+      <a href="#tenants/former">पुराने किरायेदार</a>
+    </nav>
+  </div>
   <p id="connection-status" role="status" hidden>इंटरनेट कनेक्शन नहीं है। कृपया इंटरनेट से जुड़ें।</p>
   <main id="app"><p role="status">लोड हो रहा है…</p></main>
   <dialog id="modal"></dialog>
