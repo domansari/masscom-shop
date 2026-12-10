@@ -9,6 +9,7 @@ const managementNav = document.querySelector('#management-nav');
 const rentNav = document.querySelector('#rent-nav');
 const marketNav = document.querySelector('#market-nav');
 const rentNavigation = document.querySelector('#rent-navigation');
+const rentDashboardHeading = document.querySelector('#rent-dashboard-heading');
 const shopSubnav = document.querySelector('#shop-subnav');
 const tenantSubnav = document.querySelector('#tenant-subnav');
 rentNavigation.addEventListener('click',event=>{
@@ -936,6 +937,8 @@ function render(error = '') {
   loginBrand.hidden = Boolean(ledger);
   managementNav.hidden = !ledger;
   rentNavigation.hidden = true;
+  rentDashboardHeading.hidden = true;
+  rentDashboardHeading.replaceChildren();
   if (!ledger) {
     const authRoute=location.hash.slice(1);
     if (authRoute==='forgot-password') {
@@ -1325,8 +1328,9 @@ function render(error = '') {
     ],money);
     const cards = [['किरायेदार प्रबंधन','किरायेदार जोड़ें, आवंटन करें, संदेश भेजें','♙','tenants'],
       ['मासिक किराया','किराया जमा करें और बकाया देखें','₹','rent'],['किराये की रसीदें','भुगतान देखें और रसीद प्रिंट करें','▤','receipts']];
-    root.innerHTML = dashboardHero('दुकान किराया प्रबंधन')+
-      '<section class="panel">'+toolbar('किराये का सारांश','<a href="#rent" class="button action-pay">किराया जमा करें</a>')+'<div class="metrics">'+
+    rentDashboardHeading.innerHTML=dashboardHero('दुकान किराया प्रबंधन');
+    rentDashboardHeading.hidden=false;
+    root.innerHTML = '<section class="panel">'+toolbar('किराये का सारांश','<a href="#rent" class="button action-pay">किराया जमा करें</a>')+'<div class="metrics">'+
       renderMetrics(metrics)+'</div></section>'+
       '<div class="rent-charts">'+charts+'</div>'+
       '<div class="grid dashboard-grid"><section class="card"><span class="icon" aria-hidden="true">▦</span><h2>मार्केट और दुकानें</h2>'+
