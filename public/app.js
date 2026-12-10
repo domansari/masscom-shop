@@ -8,6 +8,12 @@ const loginBrand = document.querySelector('#login-brand');
 const managementNav = document.querySelector('#management-nav');
 const rentNav = document.querySelector('#rent-nav');
 const marketNav = document.querySelector('#market-nav');
+const rentNavigation = document.querySelector('#rent-navigation');
+const shopSubnav = document.querySelector('#shop-subnav');
+const tenantSubnav = document.querySelector('#tenant-subnav');
+rentNavigation.addEventListener('click',event=>{
+  if (event.target.closest('a') && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) window.scrollTo(0,0);
+});
 const topButton = document.createElement('button');
 topButton.id = 'back-to-top';
 topButton.type = 'button';
@@ -49,7 +55,6 @@ const table = (headers,rows) => rows.length ? '<div class="table"><table><thead>
   '<p>अभी कोई रिकॉर्ड नहीं है।</p>';
 let ledger, month, clock;
 let authNotice = '';
-let tenantTab = 'tenants';
 let tenantDueMonth = '';
 let tenantDueRows = [];
 let latestReminderReport = null;
@@ -930,6 +935,7 @@ function render(error = '') {
   logout.hidden = !ledger;
   loginBrand.hidden = Boolean(ledger);
   managementNav.hidden = !ledger;
+  rentNavigation.hidden = true;
   if (!ledger) {
     const authRoute=location.hash.slice(1);
     if (authRoute==='forgot-password') {
@@ -963,8 +969,33 @@ function render(error = '') {
     if (tab===activeNav) tab.setAttribute('aria-current','location');
     else tab.removeAttribute('aria-current');
   }
-  if (route==='shop-backup') {
-    root.innerHTML=dashboardHero('बाज़ार प्रबंधन')+shopBackupPanel();
+  if (activeNav===rentNav) {
+    const isShopSection=['shop-markets','shops'].includes(route) || (route.startsWith('tenant/') && route.endsWith('/shops'));
+    const isTenantSection=!isShopSection && (route==='tenants' || /^(tenants|tenant|deposit-return)\//.test(route) || route==='deposits');
+    const currentTab=isShopSection?'shop-markets':isTenantSection?'tenants':route||'dashboard';
+    const currentTenantTab=route.startsWith('tenants/')?route:
+      route.startsWith('deposit-return/')||route==='deposits'?'tenants/deposits':
+      route.endsWith('/former')?'tenants/former':'tenants';
+    rentNavigation.hidden=false;
+    shopSubnav.hidden=!isShopSection;
+    tenantSubnav.hidden=!isTenantSection;
+    for (const link of rentNavigation.querySelectorAll('a')) {
+      const nav=link.parentElement;
+      const selected=nav===shopSubnav?(route==='shop-markets'?'shop-markets':'shops'):nav===tenantSubnav?currentTenantTab:currentTab;
+      if (link.hash!=='#'+selected) {
+        link.removeAttribute('aria-current');
+        continue;
+      }
+      link.setAttribute('aria-current',nav.classList.contains('rent-nav-sub')?'page':'location');
+      if (!nav.hidden) {
+        const row=nav.getBoundingClientRect();
+        const target=link.getBoundingClientRect();
+        nav.scrollLeft+=target.left<row.left?target.left-row.left:Math.max(0,target.right-row.right);
+      }
+    }
+  }
+  if (route==='shop-backup' || route==='settings') {
+    root.innerHTML=dashboardHero(route==='settings'?'दुकान किराया प्रबंधन':'बाज़ार प्रबंधन')+shopBackupPanel();
     bindShopBackup();
     startDashboardClock();
     return;
@@ -984,8 +1015,7 @@ function render(error = '') {
     bindBazaarReport();
     return;
   }
-  const tenantRouteTab = route.split('/')[1];
-  if (route.startsWith('tenants/') && ['deposits','former'].includes(tenantRouteTab)) tenantTab=tenantRouteTab;
+  const tenantTab = route.split('/')[1] || 'tenants';
   const toolbar = (title,tools='')=>'<div class="toolbar"><h2>'+title+'</h2><div>'+tools+'</div></div>';
   let body;
   const current = ledger.today.slice(0,7);
@@ -1085,7 +1115,7 @@ function render(error = '') {
         action('shop',s.id,'संपादित करें')+remove+pay+(currentLease&&!currentLease.end_month&&!s.is_blocked?' '+vacateShopAction(currentLease):'')];
     });
     body = toolbar('दुकानें',marketPicker()+action('shop','','दुकान जोड़ें')) + table(headers,rows);
-  } else if (['tenants','tenants/deposits','tenants/former'].includes(route)) {
+  } else if (route==='tenants' || ['defaulters','leases','deposits','former'].some(tab=>route==='tenants/'+tab)) {
     const receiptsByLease = new Map();
     for (const receipt of receiptRows()) {
       for (const leaseId of new Set(receipt.items.map(item=>item.lease_id))) {
@@ -1203,14 +1233,7 @@ function render(error = '') {
       depositStatus(l),
       action('deposit-details',l.id,'विवरण देखें','details')+' '+depositReceiptActions(l)+' '+(l.deposit_returned_on?action('cancel-deposit-return',l.id,'वापसी रद्द करें','edit'):l.deposit>0?action('return-deposit',l.id,'वापस करें','pay'):'')
     ]))+'<h2>कुल शेष सुरक्षा राशि · '+money(heldDeposits)+'</h2>';
-    body = '<nav class="tenant-tabs" aria-label="किरायेदार पेज">'+
-      '<button type="button" class="tenant-tab" data-tenant-tab="tenants" aria-pressed="'+(tenantTab==='tenants')+'">किरायेदार</button>'+
-      '<button type="button" class="tenant-tab" data-tenant-tab="defaulters" aria-pressed="'+(tenantTab==='defaulters')+'">बकायेदार</button>'+
-      '<button type="button" class="tenant-tab" data-tenant-tab="leases" aria-pressed="'+(tenantTab==='leases')+'">किरायेदारी का रिकॉर्ड</button>'+
-      '<button type="button" class="tenant-tab" data-tenant-tab="deposits" aria-pressed="'+(tenantTab==='deposits')+'">सुरक्षा राशि</button>'+
-      '<button type="button" class="tenant-tab" data-tenant-tab="former" aria-pressed="'+(tenantTab==='former')+'">पुराने किरायेदार</button>'+
-      '</nav>'+
-      '<section class="tenant-tab-panel"'+(tenantTab==='tenants'?'':' hidden')+'>'+tenantListContent+'</section>'+
+    body = '<section class="tenant-tab-panel"'+(tenantTab==='tenants'?'':' hidden')+'>'+tenantListContent+'</section>'+
       '<section class="tenant-tab-panel"'+(tenantTab==='defaulters'?'':' hidden')+'>'+defaultersContent+'</section>'+
       '<section class="tenant-tab-panel"'+(tenantTab==='leases'?'':' hidden')+'>'+tenancyRecordContent+'</section>'+
       '<section class="tenant-tab-panel"'+(tenantTab==='deposits'?'':' hidden')+'>'+depositContent+'</section>'+
@@ -1303,7 +1326,7 @@ function render(error = '') {
     const cards = [['किरायेदार प्रबंधन','किरायेदार जोड़ें, आवंटन करें, संदेश भेजें','♙','tenants'],
       ['मासिक किराया','किराया जमा करें और बकाया देखें','₹','rent'],['किराये की रसीदें','भुगतान देखें और रसीद प्रिंट करें','▤','receipts']];
     root.innerHTML = dashboardHero('दुकान किराया प्रबंधन')+
-      '<section class="panel">'+toolbar('किराये का सारांश','<a href="#rent" class="button action-pay">किराया जमा करें</a> <a class="button cf-dashboard-link" href="#online-payments">₹ ऑनलाइन भुगतान</a>'+shopBackupLink())+'<div class="metrics">'+
+      '<section class="panel">'+toolbar('किराये का सारांश','<a href="#rent" class="button action-pay">किराया जमा करें</a>')+'<div class="metrics">'+
       renderMetrics(metrics)+'</div></section>'+
       '<div class="rent-charts">'+charts+'</div>'+
       '<div class="grid dashboard-grid"><section class="card"><span class="icon" aria-hidden="true">▦</span><h2>मार्केट और दुकानें</h2>'+
@@ -1314,17 +1337,11 @@ function render(error = '') {
     return;
   }
   const isMarketPage = route==='markets';
-  if (route==='shop-markets' || route==='shops') {
-    const tabs = [['shop-markets','मार्केट'],['shops','दुकानें']].map(([target,label])=>
-      '<a class="button tenant-tab" href="#'+target+'"'+(route===target?' aria-current="page"':'')+'>'+label+'</a>'
-    ).join('');
-    body = '<nav class="tenant-tabs" aria-label="मार्केट और दुकानें">'+tabs+'</nav>'+body;
-  }
   const pageHeader = isMarketPage
     ? dashboardHero('बाज़ार प्रबंधन')+
       '<section class="panel market-summary">'+toolbar('बाज़ार का सारांश','<a class="button" href="#bazaar-summary">विस्तृत वसूली सारांश</a>'+shopBackupLink())+
       '<div id="bazaar-quick-summary">'+bazaarSummaryContent(bazaarSummary,bazaarRange??defaultBazaarRange())+'</div></section>'
-    : '<div class="toolbar"><a class="button" href="#dashboard">← डैशबोर्ड</a></div>';
+    : '';
   root.innerHTML = pageHeader+(isMarketPage ? body : '<section class="panel">'+body+'</section>');
   if(route==='online-payments'){
     const status=root.querySelector('#cf-test-status'),list=root.querySelector('#cf-test-links'),session=root.querySelector('#cf-order-session');
@@ -1410,13 +1427,6 @@ function render(error = '') {
     depositReturnPasswords.delete(id);
     location.hash='tenants/deposits';
     await load();
-  }));
-  document.querySelectorAll('[data-tenant-tab]').forEach(button=>button.addEventListener('click',()=>{
-    tenantTab=button.dataset.tenantTab;
-    const tabRoute = ['deposits','former'].includes(tenantTab) ? 'tenants/'+tenantTab : 'tenants';
-    history.replaceState(null,'','#'+tabRoute);
-    render();
-    document.querySelector('[data-tenant-tab="'+tenantTab+'"]')?.focus();
   }));
   for (const [prefix,filter] of [['rent-tenant',rentShopFilter],['tenancy',tenancyShopFilter],['deposit',depositShopFilter]]) {
     for (const [suffix,field] of [['market','market'],['shop','shopId']]) {
