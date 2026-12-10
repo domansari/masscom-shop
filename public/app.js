@@ -1998,7 +1998,8 @@ function rentReceiptMarkup(receipt) {
       '<div class="rent-receipt-overlay receipt-art-bottom">'+artwork+amountValue+'</div>'+edited+'</article>';
   }
   return '<article class="rent-receipt-paper"><div class="rent-receipt-heading'+(isDeposit?' deposit-receipt-heading':'')+'">'+
-    '<img src="/dashboard-logo.png" alt="लोगो" width="145" height="104"><h2>'+(isDeposit?'Security Deposit Receipt':'Receipt')+'</h2></div>'+
+    (isDeposit?'<img src="/abc.png" alt="लोगो" width="104" height="104">':'<img src="/dashboard-logo.png" alt="लोगो" width="145" height="104">')+
+    '<h2>'+(isDeposit?'Security Deposit Receipt':'Receipt')+'</h2></div>'+
     '<div class="rent-receipt-reference"><p>नं <strong class="receipt-value-number">'+escape(displayId)+'</strong></p>'+
     '<p>दिनांक <strong>'+escape(date)+'</strong></p></div>'+
     '<div class="rent-receipt-formline"><b>श्री</b><strong>'+escape(renter?.name||rental.tenant)+'</strong><b>से</b></div>'+
@@ -2171,6 +2172,13 @@ async function createRentReceiptPdf(paper) {
     }
     for(const el of copy.querySelectorAll('.receipt-value-number,.rent-receipt-amount')){
       box(el.getBoundingClientRect(),'#25232a');
+    }
+    for(const line of copy.querySelectorAll('.rent-receipt-signature span')){
+      const rect=line.getBoundingClientRect();
+      const style=getComputedStyle(line);
+      const thickness=parseFloat(style.borderBottomWidth);
+      ctx.fillStyle=style.borderBottomColor;
+      ctx.fillRect(rect.left,rect.bottom-thickness,rect.width,thickness);
     }
     const walker=document.createTreeWalker(copy,NodeFilter.SHOW_TEXT);
     const range=document.createRange();

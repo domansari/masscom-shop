@@ -411,7 +411,7 @@ dialog:has(.rent-receipt-preview){width:min(780px,calc(100% - 24px));max-height:
   grid-template-columns:minmax(0,24%) minmax(0,1fr);
   justify-items:start;column-gap:clamp(8px,3vw,24px)
 }
-.deposit-receipt-heading img{width:100%}
+.deposit-receipt-heading img{width:100%;max-width:104px;filter:none}
 .deposit-receipt-heading h2{position:static;font-size:clamp(.95rem,3.2vw,1.55rem);line-height:1.15}
 .rent-receipt-paper p{margin:0;color:inherit}
 .rent-receipt-paper .receipt-edited{padding:.35em .8em;text-align:center;font-size:.8em}
@@ -453,6 +453,7 @@ dialog:has(#receipt-edit-items){width:min(700px,calc(100% - 24px));max-height:90
   .rent-receipt-heading h2{font-size:34pt}
   .rent-receipt-heading img{width:38mm;max-width:none}
   .deposit-receipt-heading{grid-template-columns:38mm minmax(0,1fr);column-gap:6mm}
+  .deposit-receipt-heading img{width:28mm}
   .deposit-receipt-heading h2{font-size:17pt}
   .rent-receipt-formline{margin-top:8mm}
 }
