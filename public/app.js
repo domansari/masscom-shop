@@ -1181,7 +1181,8 @@ function render(error = '') {
           return [escape(t?.name||l.tenant),escape(formatMobile(t?.phone||l.phone)||'—'),
             escape(shopLabel(shop(l.shop_id))),showMonth(l.end_month),depositStatus(l),
             assignedMarkets.has(l.tenant_id)?'अन्य दुकानें आवंटित हैं':'सभी आवंटन समाप्त',
-            t?'<a class="button action-details" href="#tenant/'+escape(t.id)+'/former">विवरण</a>':'—'];
+            t?'<a class="button action-details" href="#tenant/'+escape(t.id)+'/former">विवरण</a>'+
+              (assignedMarkets.has(t.id)?'':' '+action('delete-former-tenant',t.id,'पूरा रिकॉर्ड हटाएँ')):'—'];
         }));
     const tenancyLeases=shopFilterLeases(ledger.leases,tenancyShopFilter);
     const tenancyControls='<div class="shop-filter-row">'+shopFilterControls('tenancy',tenancyShopFilter,tenancyLeases)+'</div>';
@@ -1476,20 +1477,20 @@ function render(error = '') {
 async function submit(event,save) {
   event.preventDefault();
   const form=event.currentTarget;
-  const button=form.querySelector('[type=submit],button:not([type])');
+  const buttons=[...form.querySelectorAll('button[type=submit]:enabled,button:not([type]):enabled')];
   const error=form.querySelector('.error');
   error.textContent='';
-  button.disabled=true;
+  buttons.forEach(button=>button.disabled=true);
   try {await save(Object.fromEntries(new FormData(form)));}
   catch (failure) {error.textContent=failure instanceof TypeError ? 'इंटरनेट कनेक्शन जाँचकर फिर कोशिश करें।' : failure.message;}
-  finally {button.disabled=false;}
+  finally {buttons.forEach(button=>button.disabled=false);}
 }
 function dialog(title,fields,route,convert,button='सेव करें',afterSave) {
   modal.innerHTML='<h2>'+title+'</h2><form>'+fields+'<p class="error" role="alert"></p>'+
     '<div class="toolbar"><button type="button" id="cancel">रद्द करें</button><button class="primary" type="submit">'+button+'</button></div></form>';
   modal.querySelector('#cancel').onclick=()=>modal.close();
   modal.querySelector('form').onsubmit=event=>submit(event,async values=>{
-    await api(route,await convert(values));
+    await api(route,await convert(values,event.submitter));
     modal.close();
     await load();
     afterSave?.();
@@ -1515,6 +1516,27 @@ async function tenantPhoto(file) {
   } finally { bitmap.close(); }
 }
 const minor = value => Math.round(Number(value)*100);
+function openDepositReceiptForm(id) {
+    const l=lease(id);
+    if(!l||(!l.deposit&&(l.end_month||l.deposit_returned_on)))return;
+    const old=l.deposit>0&&!l.deposit_method;
+    const locked=Boolean(l.deposit_returned_on);
+    dialog(old?'पुरानी सुरक्षा राशि की रसीद जोड़ें':l.deposit_method?'सुरक्षा राशि रसीद सुधारें':'सुरक्षा राशि जमा करें',
+      '<p>'+escape(tenantFor(l)?.name||l.tenant)+' · '+escape(shopLabel(shop(l.shop_id)))+'</p>'+
+      (old?'<p>यह रसीद मौजूदा जमा रिकॉर्ड को अपडेट करेगी।</p>':'')+
+      (locked?'<p>लौटाई हुई राशि सुधारने के लिए पहले वापसी रद्द करें और सुधार के बाद वापसी दोबारा दर्ज करें।</p>':'')+
+      '<label>रसीद नंबर<input name="receipt_number" maxlength="120" required value="'+escape(l.deposit_receipt_number&&!/^SD-[a-f0-9-]{36}$/i.test(l.deposit_receipt_number)?l.deposit_receipt_number:'')+'"></label>'+
+      '<label>जमा तारीख<input type="date" name="paid_on" max="'+ledger.today+'" required value="'+escape(l.deposit_paid_on||(!old?ledger.today:''))+'"></label>'+
+      '<label>सुरक्षा राशि (₹)<input type="number" name="deposit" min=".01" step=".01" required '+(locked?'readonly ':'')+'value="'+(l.deposit/100||'')+'"></label>'+
+      '<label>भुगतान माध्यम<select name="method" required><option value="">चुनें</option>'+
+      Object.entries(methods).map(([key,label])=>'<option value="'+escape(key)+'"'+(key===l.deposit_method?' selected':'')+'>'+escape(label)+'</option>').join('')+'</select></label>'+
+      '<label>भुगतान रेफरेंस<input name="reference" maxlength="120" value="'+escape(l.deposit_reference||'')+'"></label>',
+      'save-deposit-receipt',d=>({id,receipt_number:d.receipt_number,paid_on:d.paid_on,deposit:minor(d.deposit),method:d.method,reference:d.reference,previous_deposit:l.deposit,revision:l.deposit_receipt_edited_at||''}),'सेव करें',()=>openRentReceipt(id,false,true));
+    const method=modal.querySelector('[name=method]'),ref=modal.querySelector('[name=reference]');
+    const sync=()=>{ref.required=!!method.value&&method.value!=='Cash';};
+    method.onchange=sync;sync();
+}
+
 root.addEventListener('click',async event=>{
   const button=event.target.closest('[data-action]');
   if (!button) return;
@@ -1535,23 +1557,7 @@ root.addEventListener('click',async event=>{
     return;
   }
   if (name==='deposit-receipt') {
-    const l=lease(id);
-    if(!l||(!l.deposit&&(l.end_month||l.deposit_returned_on)))return;
-    const old=l.deposit>0&&!l.deposit_method;
-    const locked=Boolean(l.deposit_returned_on||((old||l.end_month)&&!l.deposit_return_cancelled));
-    dialog(old?'पुरानी सुरक्षा राशि की रसीद जोड़ें':l.deposit_method?'सुरक्षा राशि रसीद सुधारें':'सुरक्षा राशि जमा करें',
-      '<p>'+escape(tenantFor(l)?.name||l.tenant)+' · '+escape(shopLabel(shop(l.shop_id)))+'</p>'+
-      (old?'<p>पहले से जमा राशि दोबारा नहीं जोड़ी जाएगी।</p>':'')+
-      '<label>रसीद नंबर<input name="receipt_number" maxlength="120" required value="'+escape(l.deposit_receipt_number&&!/^SD-[a-f0-9-]{36}$/i.test(l.deposit_receipt_number)?l.deposit_receipt_number:'')+'"></label>'+
-      '<label>जमा तारीख<input type="date" name="paid_on" max="'+ledger.today+'" required value="'+escape(l.deposit_paid_on||(!old?ledger.today:''))+'"></label>'+
-      '<label>सुरक्षा राशि (₹)<input type="number" name="deposit" min=".01" step=".01" required '+(locked?'readonly ':'')+'value="'+(l.deposit/100||'')+'"></label>'+
-      '<label>भुगतान माध्यम<select name="method" required><option value="">चुनें</option>'+
-      Object.entries(methods).map(([key,label])=>'<option value="'+escape(key)+'"'+(key===l.deposit_method?' selected':'')+'>'+escape(label)+'</option>').join('')+'</select></label>'+
-      '<label>भुगतान रेफरेंस<input name="reference" maxlength="120" value="'+escape(l.deposit_reference||'')+'"></label>',
-      'save-deposit-receipt',d=>({id,receipt_number:d.receipt_number,paid_on:d.paid_on,deposit:minor(d.deposit),method:d.method,reference:d.reference,previous_deposit:l.deposit,revision:l.deposit_receipt_edited_at||''}),'सेव करें',()=>openRentReceipt(id,false,true));
-    const method=modal.querySelector('[name=method]'),ref=modal.querySelector('[name=reference]');
-    const sync=()=>{ref.required=!!method.value&&method.value!=='Cash';ref.disabled=method.value==='Cash';};
-    method.onchange=sync;sync();
+    openDepositReceiptForm(id);
     return;
   }
   if (name==='deposit-details') {
@@ -1623,6 +1629,15 @@ root.addEventListener('click',async event=>{
       '<p>'+escape(tenant.name)+'</p><p>किरायेदार सूची से हट जाएगा। पुरानी किरायेदारी, भुगतान और रसीदें सुरक्षित रहेंगी।</p>',
       'archive-tenant',()=>({id}),'किरायेदार हटाएँ');
   }
+  if (name==='delete-former-tenant') {
+    const tenant=ledger.tenants.find(t=>t.id===id);
+    if (!tenant) return;
+    dialog('पुराने किरायेदार का पूरा रिकॉर्ड हटाएँ',
+      '<p>'+escape(tenant.name)+'</p><p>किरायेदार की जानकारी, सभी पुराने आवंटन, भुगतान, सुरक्षा राशि और रसीदें स्थायी रूप से हट जाएँगी। ऐप में इन्हें वापस लाने का विकल्प नहीं है।</p>'+
+      '<label>पुष्टि के लिए किरायेदार का पूरा नाम लिखें<input name="confirm_name" required maxlength="200" autocomplete="off"></label>'+passwordField,
+      'delete-former-tenant',d=>({id,confirm_name:d.confirm_name,password:d.password}),'स्थायी रूप से हटाएँ');
+    return;
+  }
   if (name==='tenant-status') {
     const tenant=ledger.tenants.find(t=>t.id===id);
     if (!tenant) return;
@@ -1670,21 +1685,30 @@ root.addEventListener('click',async event=>{
   if (name==='edit-allocation') {
     const allocations = ledger.leases.filter(l=>l.tenant_id===id && !l.end_month);
     if (!allocations.length) return;
+    let receiptLeaseId;
     dialog('आवंटन संशोधित करें','<label>किरायेदारी चुनें<select name="id" required>'+
       allocations.map(l=>'<option value="'+escape(l.id)+'">'+escape(shopLabel(shop(l.shop_id)))+'</option>').join('')+
       '</select></label>'+
       '<label>आवंटित दुकान बदलें<select name="shop_id" required></select></label>'+
       '<label>मासिक किराया (₹)<input type="number" name="rent" min="0" step=".01" required></label>'+
       '<label>शुरुआती बकाया (₹)<input type="number" name="opening" min="0" step=".01" required></label>'+
-      '<label>सुरक्षा राशि (₹)<input type="number" name="deposit" min="0" step=".01" required></label>',
-      'edit-allocation',d=>({id:d.id,shop_id:d.shop_id,rent:minor(d.rent),opening:minor(d.opening),deposit:minor(d.deposit)}));
+      '<label>शेष सुरक्षा राशि (₹)<input type="number" name="deposit" min="0" step=".01" required></label>',
+      'edit-allocation',(d,submitter)=>{
+        receiptLeaseId=submitter?.id==='allocation-deposit-receipt'?d.id:null;
+        return {id:d.id,shop_id:d.shop_id,rent:minor(d.rent),opening:minor(d.opening),deposit:minor(d.deposit)};
+      },'सेव करें',()=>{if(receiptLeaseId) openDepositReceiptForm(receiptLeaseId);});
     const form = modal.querySelector('form');
+    form.querySelector('.toolbar').insertAdjacentHTML('beforeend','<button type="submit" id="allocation-deposit-receipt"></button>');
+    const receiptButton=form.querySelector('#allocation-deposit-receipt');
     const picker = form.elements.namedItem('id');
     const shopPicker = form.elements.namedItem('shop_id');
     const populate = ()=>{
       const allocation = lease(picker.value);
-      for (const field of ['rent','opening','deposit']) form.elements.namedItem(field).value=allocation[field]/100;
+      for (const field of ['rent','opening']) form.elements.namedItem(field).value=allocation[field]/100;
+      form.elements.namedItem('deposit').value=heldDeposit(allocation)/100;
       form.elements.namedItem('deposit').readOnly=Boolean(allocation.deposit_method||allocation.deposit_returned_on);
+      receiptButton.textContent=allocation.deposit_method||allocation.deposit_returned_on
+        ? 'सेव करें और सुरक्षा राशि रसीद सुधारें' : 'सेव करें और सुरक्षा राशि जमा करें';
       const availableShops = activeShops().filter(s=>(!s.is_blocked || s.id===allocation.shop_id) && !ledger.leases.some(other=>
         other.id!==allocation.id && other.shop_id===s.id &&
         (!other.end_month || other.end_month>=allocation.start_month)));
@@ -2177,9 +2201,14 @@ function openRentReceipt(id,confirmOnSave=false,isDeposit=false) {
     modal.innerHTML='<div class="rent-receipt-preview">'+markup+
       '<div class="toolbar"><div><button type="button" data-receipt-print>प्रिंट करें</button> '+
       '<button type="button" data-receipt-download>PDF डाउनलोड करें</button> '+
+      (isDeposit?'<button type="button" data-deposit-edit>रसीद सुधारें</button> ':'')+
       '<button type="button" class="primary" data-receipt-whatsapp>WhatsApp</button></div><button type="button" data-receipt-close>बंद करें</button></div>'+
       '<p role="status">'+escape(status)+'</p></div>';
     modal.querySelector('[data-receipt-close]').onclick=()=>modal.close();
+    modal.querySelector('[data-deposit-edit]')?.addEventListener('click',()=>{
+      modal.close();
+      openDepositReceiptForm(id);
+    });
     modal.querySelector('[data-receipt-print]').onclick=async event=>{
       const button=event.currentTarget;
       const out=document.querySelector('#print');
