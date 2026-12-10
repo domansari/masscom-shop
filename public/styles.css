@@ -145,6 +145,9 @@ label{display:grid;gap:6px;margin-bottom:12px}input,select{min-width:0}form{disp
 
 
 
+#rent-dashboard-heading{width:min(1152px,calc(100% - 32px));margin:auto;padding-top:clamp(24px,4vw,36px)}
+#rent-dashboard-heading .hero{margin-bottom:18px}
+#rent-dashboard-heading:not([hidden]) ~ #app{padding-top:16px}
 #rent-navigation{
   position:sticky;top:0;z-index:5;background:#10192bf5;
   border-bottom:1px solid #46608880;box-shadow:0 5px 18px #050a1855
@@ -168,7 +171,7 @@ label{display:grid;gap:6px;margin-bottom:12px}input,select{min-width:0}form{disp
   .rent-nav-row{width:calc(100% - 16px);gap:3px}
   .rent-nav-row a{padding-inline:9px;font-size:.875rem}
 }
-@media print{#rent-navigation{display:none!important}}
+@media print{#rent-dashboard-heading,#rent-navigation{display:none!important}}
 
 
 .payment-quick-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
