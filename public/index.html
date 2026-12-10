@@ -6,8 +6,8 @@
   <link rel="icon" type="image/png" href="/abc.png">
 <link rel="apple-touch-icon" href="/abc.png">
   <title>मासकॉम दुकान किराया प्रबंधन</title>
-  <link rel="stylesheet" href="/styles.css?v=compact-rent-bazaar-trend-v1">
-  <script type="module" src="/app.js?v=compact-rent-bazaar-trend-v1"></script>
+  <link rel="stylesheet" href="/styles.css?v=shared-dashboard-frame-v1">
+  <script type="module" src="/app.js?v=shared-dashboard-frame-v1"></script>
 </head>
 <body>
   <header>
@@ -23,7 +23,7 @@
   <div id="rent-shell" hidden>
     <div id="rent-dashboard-heading"></div>
     <div id="rent-navigation">
-    <nav class="rent-nav-row" aria-label="किराया प्रबंधन">
+    <nav class="rent-nav-row" id="rent-main-nav" aria-label="किराया प्रबंधन">
       <a href="#dashboard">डैशबोर्ड</a>
       <a href="#shop-markets">मार्केट और दुकानें</a>
       <a href="#tenants">किरायेदार प्रबंधन</a>
@@ -31,6 +31,10 @@
       <a href="#receipts">रसीदें</a>
       <a href="#online-payments">ऑनलाइन भुगतान</a>
       <a class="rent-nav-settings" href="#settings"><span aria-hidden="true">⚙</span> सेटिंग</a>
+    </nav>
+    <nav class="rent-nav-row" id="bazaar-main-nav" aria-label="बाज़ार प्रबंधन" hidden>
+      <a href="#markets">बाज़ार वसूली रजिस्टर</a>
+      <a href="#bazaar-summary">वसूली सारांश</a>
     </nav>
     <nav class="rent-nav-row rent-nav-sub" id="shop-subnav" aria-label="मार्केट और दुकानें" hidden>
       <a href="#shop-markets">मार्केट</a>

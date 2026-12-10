@@ -145,40 +145,32 @@ label{display:grid;gap:6px;margin-bottom:12px}input,select{min-width:0}form{disp
 
 
 
-#rent-dashboard-heading{width:min(1152px,calc(100% - 24px));margin:auto;padding:5px 0}
+#rent-dashboard-heading{width:min(1152px,calc(100% - 32px));margin:auto;padding:clamp(8px,2vw,18px) 0}
 #rent-dashboard-heading .hero{margin-bottom:0}
-#rent-dashboard-heading h1{font-size:clamp(1rem,3vw,1.45rem);margin:0}
-#rent-dashboard-heading p{font-size:.72rem;margin:2px 0 0}
-#rent-dashboard-heading .dashboard-logo{width:clamp(36px,6vw,58px)}
-#rent-dashboard-heading .dashboard-clock{gap:1px}
-#rent-dashboard-heading .dashboard-clock svg{width:clamp(30px,5vw,46px)}
-#rent-dashboard-heading .dashboard-clock time{font-size:.62rem}
-#rent-shell:not([hidden]) ~ #app{padding-top:8px}
+#rent-shell:not([hidden]) ~ #app{padding-top:16px}
 #rent-shell{
   position:sticky;top:0;z-index:5;background:#10192bf5;
   border-bottom:1px solid #46608880;box-shadow:0 5px 18px #050a1855
 }
-#rent-navigation{
-  width:min(1152px,calc(100% - 24px));margin:0 auto 4px;
-  border:1px solid #cbd7cf;border-radius:4px;background:#fff;color:#17251d
-}
+#rent-navigation{border-top:1px solid #46608855}
 .rent-nav-row{
-  display:flex;align-items:center;gap:5px;
-  margin:auto;padding:4px 5px;overflow-x:auto;scrollbar-width:thin
+  display:flex;align-items:center;gap:6px;width:min(1152px,calc(100% - 32px));
+  margin:auto;padding:7px 2px;overflow-x:auto;scrollbar-width:thin
 }
 .rent-nav-row a{
-  flex:none;padding:4px 9px;border:1px solid #adbbb2;border-radius:3px;color:#17251d;font-size:.8rem;font-weight:600;
+  flex:none;padding:8px 13px;border-radius:8px;color:#dbeafe;font-weight:600;
   text-decoration:none;white-space:nowrap
 }
-.rent-nav-row a:hover{background:#e8f4ec}
-.rent-nav-row a[aria-current]{color:#fff;background:#217346;border-color:#217346}
-.rent-nav-row a:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}
+.rent-nav-row a:hover{background:#ffffff16}
+.rent-nav-row a[aria-current]{color:#fff;background:#1d4ed8}
+.rent-nav-row a:focus-visible{outline:2px solid #a5f3fc;outline-offset:-2px}
 .rent-nav-row .rent-nav-settings{margin-inline-start:auto}
-.rent-nav-sub{border-top:1px solid #cbd7cf;background:#f6faf7}
-.rent-nav-sub a{padding:3px 8px}
+.rent-nav-sub{border-top:1px solid #6688b769;padding:4px 2px;font-size:.9rem}
+.rent-nav-sub a{padding:6px 12px}
+.rent-nav-sub a[aria-current]{background:#223d65}
 @media(max-width:760px){
-  .rent-nav-row{gap:3px}
-  .rent-nav-row a{padding-inline:7px;font-size:.75rem}
+  .rent-nav-row{width:calc(100% - 16px);gap:3px}
+  .rent-nav-row a{padding-inline:9px;font-size:.875rem}
 }
 @media print{#rent-shell{display:none!important}}
 
