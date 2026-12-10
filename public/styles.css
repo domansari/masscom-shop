@@ -223,15 +223,15 @@ main:has(> .bazaar-register) > :is(.dashboard-hero,.market-summary,.bazaar-regis
 .market-summary{margin-bottom:8px;padding:7px 9px}
 .market-summary .toolbar{margin-bottom:4px}
 .market-summary h2{margin:0;font-size:.95rem}
-.market-summary .metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:0}
+.market-summary .metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
 .market-summary .metric{
   display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;
-  padding:3px 6px;border-radius:5px;font-size:.75rem
+  padding:8px 9px;border-radius:7px;font-size:.9rem
 }
 .market-summary .metric small{color:#d1d5db}
-.market-summary .metric strong{margin:0;margin-inline-start:auto;font-size:.9rem}
+.market-summary .metric strong{margin:0;margin-inline-start:auto;font-size:1.15rem}
 @media(max-width:540px){
-  .market-summary .metric{display:grid;gap:2px;padding:3px 4px}
+  .market-summary .metric{display:grid;gap:3px;padding:6px;font-size:.8rem}
   .market-summary .metric strong{margin-inline-start:0}
 }
 .bazaar-register{
@@ -329,8 +329,8 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fb
 .bazaar-register [data-bazaar-date]::placeholder{color:inherit;opacity:1}
 
 .bazaar-report .metrics{grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:8px}
-.bazaar-report .metric{display:grid;padding:8px;gap:4px}
-.bazaar-report .metric strong{margin-inline-start:0;font-size:1.1rem}
+.bazaar-report .metric{display:grid;padding:10px;gap:4px}
+.bazaar-report .metric strong{margin-inline-start:0;font-size:1.2rem}
 #bazaar-report-filter{display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin:8px 0}
 #bazaar-report-filter label{margin:0}
 #bazaar-report-status:empty{display:none}
@@ -391,8 +391,11 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fb
 .bazaar-period-trend > label{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:.85rem}
 .bazaar-period-trend select{padding:4px 7px}
 .bazaar-trend-total strong{color:#75e7ba;margin-inline-start:6px}
-.bazaar-period-trend svg{display:block;width:100%;max-height:270px;background:#0b1526;border:1px solid #34445e;border-radius:8px}
-.bazaar-period-trend svg text{fill:#dbeafe;text-anchor:middle;font-size:15px}
+.bazaar-trend-scroll{overflow-x:auto;background:#0b1526;border:1px solid #34445e;border-radius:8px}
+.bazaar-period-trend svg{display:block;min-width:100%;height:auto;max-height:270px}
+.bazaar-period-trend svg text{text-anchor:middle;font-size:14px}
+.bazaar-trend-value{font-weight:700}
+.bazaar-trend-date{fill:#dbeafe}
 .bazaar-period-trend details{margin-top:10px;font-size:.85rem}
 .bazaar-period-trend summary{cursor:pointer}
 .bazaar-period-trend ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:4px 12px}
@@ -403,7 +406,6 @@ body:has(main > .bazaar-register) #modal #bazaar-delete-row:hover{background:#fb
 .shop-backup-panel nav{display:flex;gap:5px;flex-wrap:wrap}
 #shop-backup-status:empty,#bazaar-backup-status:empty{display:none}
 #shop-drive-files select{width:100%;margin-top:6px}
-#bazaar-backup-tab{font-size:1.1rem;line-height:1.15}
 
 
 dialog:has(.rent-receipt-preview){width:min(780px,calc(100% - 24px));max-height:90vh}
