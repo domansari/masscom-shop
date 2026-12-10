@@ -11,6 +11,8 @@ const marketNav = document.querySelector('#market-nav');
 const rentNavigation = document.querySelector('#rent-navigation');
 const rentShell = document.querySelector('#rent-shell');
 const rentDashboardHeading = document.querySelector('#rent-dashboard-heading');
+const rentMainNav = document.querySelector('#rent-main-nav');
+const bazaarMainNav = document.querySelector('#bazaar-main-nav');
 const shopSubnav = document.querySelector('#shop-subnav');
 const tenantSubnav = document.querySelector('#tenant-subnav');
 rentNavigation.addEventListener('click',event=>{
@@ -986,10 +988,19 @@ function render(error = '') {
     if (tab===activeNav) tab.setAttribute('aria-current','location');
     else tab.removeAttribute('aria-current');
   }
-  if (activeNav===rentNav) {
-    if (!rentDashboardHeading.firstElementChild) rentDashboardHeading.innerHTML=dashboardHero('दुकान किराया प्रबंधन');
-    rentShell.hidden=false;
-    startDashboardClock(rentDashboardHeading);
+  const isRent=activeNav===rentNav;
+  const heading=isRent?'दुकान किराया प्रबंधन':'बाज़ार प्रबंधन';
+  if (rentDashboardHeading.dataset.title!==heading) {
+    rentDashboardHeading.innerHTML=dashboardHero(heading);
+    rentDashboardHeading.dataset.title=heading;
+  }
+  rentShell.hidden=false;
+  startDashboardClock(rentDashboardHeading);
+  rentMainNav.hidden=!isRent;
+  bazaarMainNav.hidden=isRent;
+  shopSubnav.hidden=true;
+  tenantSubnav.hidden=true;
+  if (isRent) {
     const isShopSection=['shop-markets','shops'].includes(route) || (route.startsWith('tenant/') && route.endsWith('/shops'));
     const isTenantSection=!isShopSection && (route==='tenants' || /^(tenants|tenant|deposit-return)\//.test(route) || route==='deposits');
     const currentTab=isShopSection?'shop-markets':isTenantSection?'tenants':route||'dashboard';
@@ -1012,16 +1023,19 @@ function render(error = '') {
         nav.scrollLeft+=target.left<row.left?target.left-row.left:Math.max(0,target.right-row.right);
       }
     }
-  } else rentDashboardHeading.replaceChildren();
+  } else {
+    for (const link of bazaarMainNav.querySelectorAll('a')) {
+      if (link.hash==='#'+route) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+  }
   if (route==='shop-backup' || route==='settings') {
-    root.innerHTML=(route==='shop-backup'?dashboardHero('बाज़ार प्रबंधन'):'')+shopBackupPanel();
+    root.innerHTML=shopBackupPanel();
     bindShopBackup();
-    if (route==='shop-backup') startDashboardClock();
     return;
   }
   if (route==='bazaar-summary') {
-    root.innerHTML=dashboardHero('बाज़ार प्रबंधन')+
-      '<section class="panel market-summary bazaar-report"><div class="toolbar"><h2>बाज़ार वसूली का सारांश</h2>'+
+    root.innerHTML='<section class="panel market-summary bazaar-report"><div class="toolbar"><h2>बाज़ार वसूली का सारांश</h2>'+
       '<a class="button" href="#markets">बाज़ार वसूली रजिस्टर</a>'+shopBackupLink()+'</div>'+
       '<form id="bazaar-report-filter"><label>साल<input type="number" name="year" min="1000" max="9998" step="1" required value="'+ledger.today.slice(0,4)+'"></label>'+
       '<label>महीना<select name="month">'+
@@ -1030,7 +1044,6 @@ function render(error = '') {
         return '<option value="'+month+'"'+(month===ledger.today.slice(5,7)?' selected':'')+'>'+label+'</option>';
       }).join('')+'</select></label><button type="submit">दिखाएँ</button></form>'+
       '<p id="bazaar-report-status" role="status"></p><div id="bazaar-report-output"></div></section>';
-    startDashboardClock();
     bindBazaarReport();
     return;
   }
@@ -1355,8 +1368,7 @@ function render(error = '') {
   }
   const isMarketPage = route==='markets';
   const pageHeader = isMarketPage
-    ? dashboardHero('बाज़ार प्रबंधन')+
-      '<section class="panel market-summary">'+toolbar('बाज़ार का सारांश','<a class="button" href="#bazaar-summary">विस्तृत वसूली सारांश</a>'+shopBackupLink())+
+    ? '<section class="panel market-summary">'+toolbar('बाज़ार का सारांश','<a class="button" href="#bazaar-summary">विस्तृत वसूली सारांश</a>'+shopBackupLink())+
       '<div id="bazaar-quick-summary">'+bazaarSummaryContent(bazaarSummary,bazaarRange??defaultBazaarRange())+'</div></section>'
     : '';
   root.innerHTML = pageHeader+(isMarketPage ? body : '<section class="panel">'+body+'</section>');
@@ -1420,7 +1432,6 @@ function render(error = '') {
     const timer=setInterval(async()=>{if(!list.isConnected){clearInterval(timer);return;}if(busy||document.hidden)return;busy=true;try{const pending=rows.filter(r=>['ACTIVE','PENDING','NOT_PAID','VERIFY_PENDING','PARTIALLY_PAID'].includes(r.status));if(pending.length){const row=pending[cursor++%pending.length];await api('cashfree-sandbox',{action:'status',id:row.id});}await refresh();}catch(e){status.textContent='ऑटो जाँच: '+e.message;}finally{busy=false;}},20000);
   }
   if (route==='markets') bindBazaarRegister();
-  if (isMarketPage) startDashboardClock();
   document.querySelector('#deposit-return-auth')?.addEventListener('submit',event=>submit(event,async ({password})=>{
     const id=event.currentTarget.dataset.id;
     await api('verify-admin',{password});
