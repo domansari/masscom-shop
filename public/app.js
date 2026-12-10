@@ -63,6 +63,12 @@ const rentShopFilter = {market:'',shopId:''};
 const tenancyShopFilter = {market:'',shopId:''};
 const depositShopFilter = {market:'',shopId:''};
 const depositReturnPasswords = new Map();
+const heldDeposit = l => l.deposit_returned_on ? 0 : l.deposit;
+const depositStatus = l => l.deposit_returned_on
+  ? money(l.deposit)+' वापस · '+showDate(l.deposit_returned_on) : l.deposit>0 ? 'जमा' : 'जमा नहीं';
+const vacateShopAction = l => l.deposit>0 && !l.deposit_returned_on
+  ? action('return-deposit',l.id,'वापसी और दुकान खाली करें','pay')
+  : action('end',l.id,'दुकान खाली करें');
 const depositReceiptActions=l=>action('deposit-receipt',l.id,l.deposit_method?'रसीद सुधारें':l.deposit>0?'रसीद नंबर जोड़ें':'सुरक्षा राशि जमा करें','edit')+(l.deposit_method&&l.deposit>0?' '+action('print-deposit',l.id,'रसीद देखें','details'):'');
 const activeMarkets = () => ledger.markets.filter(m=>!m.is_archived);
 const activeShops = () => ledger.shops.filter(s=>!s.is_archived);
@@ -978,7 +984,8 @@ function render(error = '') {
     bindBazaarReport();
     return;
   }
-  if (route==='tenants/deposits') tenantTab='deposits';
+  const tenantRouteTab = route.split('/')[1];
+  if (route.startsWith('tenants/') && ['deposits','former'].includes(tenantRouteTab)) tenantTab=tenantRouteTab;
   const toolbar = (title,tools='')=>'<div class="toolbar"><h2>'+title+'</h2><div>'+tools+'</div></div>';
   let body;
   const current = ledger.today.slice(0,7);
@@ -998,21 +1005,24 @@ function render(error = '') {
     const l=lease(id);
     if (!l || !l.deposit || l.deposit_returned_on) body='<p>यह सुरक्षा राशि वापसी के लिए उपलब्ध नहीं है।</p><a class="button" href="#tenants/deposits">← सुरक्षा राशि सूची</a>';
     else if (!depositReturnPasswords.has(id)) body='<a class="button" href="#tenants/deposits">← सुरक्षा राशि सूची</a><h2>वापसी की अनुमति</h2><form id="deposit-return-auth" data-id="'+escape(id)+'"><label>एडमिनिस्ट्रेटिव पासवर्ड<input type="password" name="password" minlength="8" maxlength="20" required autocomplete="current-password"></label><p class="error" role="alert"></p><button class="primary">पासवर्ड जाँचें</button></form>';
-    else body='<a class="button" href="#tenants/deposits">← सुरक्षा राशि सूची</a><h2>सुरक्षा राशि वापसी दर्ज करें</h2><p>'+escape(tenantFor(l)?.name||l.tenant)+' · '+escape(shopLabel(shop(l.shop_id)))+' · '+money(l.deposit)+'</p>'+action('print-return-form',id,'वापसी रसीद प्रिंट करें')+'<form id="deposit-return-form" data-id="'+escape(id)+'"><label>वापसी की तारीख<input type="date" name="returned_on" value="'+ledger.today+'" max="'+ledger.today+'" required></label><label>वापसी का विवरण<textarea name="description" maxlength="1000" rows="4" required placeholder="वापसी और किरायेदार की सहमति का विवरण"></textarea></label><label>हस्ताक्षरित रसीद संलग्न करें<input type="file" name="attachment" accept="image/jpeg,image/png,image/webp,application/pdf" required></label><p class="field-help">रसीद JPG, PNG, WebP या PDF हो सकती है। छोटी फ़ाइल चुनें, अधिकतम 180 KB।</p><p class="error" role="alert"></p><button class="primary">वापसी सेव करें</button></form>';
+    else body='<a class="button" href="#tenants/deposits">← सुरक्षा राशि सूची</a><h2>सुरक्षा राशि वापसी दर्ज करें</h2><p>'+escape(tenantFor(l)?.name||l.tenant)+' · '+escape(shopLabel(shop(l.shop_id)))+' · '+money(l.deposit)+'</p>'+
+      (!l.end_month?'<p>वापसी दर्ज करने पर इस दुकान का आवंटन समाप्त होगा। वापसी का महीना किराये का अंतिम महीना होगा। इस दुकान का शुरुआती बकाया और उस महीने तक का पूरा किराया जमा होना चाहिए।</p>':'')+
+      action('print-return-form',id,'वापसी रसीद प्रिंट करें')+'<form id="deposit-return-form" data-id="'+escape(id)+'"><label>वापसी की तारीख<input type="date" name="returned_on" value="'+ledger.today+'" max="'+ledger.today+'" required></label><label>वापसी का विवरण<textarea name="description" maxlength="1000" rows="4" required placeholder="वापसी और किरायेदार की सहमति का विवरण"></textarea></label><label>हस्ताक्षरित रसीद संलग्न करें<input type="file" name="attachment" accept="image/jpeg,image/png,image/webp,application/pdf" required></label><p class="field-help">रसीद JPG, PNG, WebP या PDF हो सकती है। छोटी फ़ाइल चुनें, अधिकतम 180 KB।</p><p class="error" role="alert"></p><button class="primary">'+(l.end_month?'वापसी सेव करें':'वापसी सेव करें और दुकान खाली करें')+'</button></form>';
   } else if (route === 'deposits') {
-    const records=ledger.leases.filter(l=>l.deposit>0||!l.end_month).map(l=>({l,t:tenantFor(l),s:shop(l.shop_id),r:ledger.deposit_returns?.find(item=>item.lease_id===l.id)}))
+    const records=ledger.leases.filter(l=>l.deposit>0||!l.end_month).map(l=>({l,t:tenantFor(l),s:shop(l.shop_id)}))
       .sort((a,b)=>compareShops(a.s,b.s));
-    const held=records.filter(({l})=>!l.deposit_returned_on).reduce((sum,{l})=>sum+l.deposit,0);
-    body=toolbar('सुरक्षा राशि')+table(['किरायेदार','मार्केट','दुकान संख्या','जमा सुरक्षा राशि','स्थिति',''],records.map(({l,t,s,r})=>[
-      escape(t?.name||l.tenant),escape(marketOf(s)?.name||'बिना मार्केट'),escape(s?shopNumber(s):'—'),money(l.deposit),
-      l.deposit_returned_on?'वापस · '+showDate(l.deposit_returned_on):l.deposit>0?'जमा':'जमा नहीं',
+    const held=records.reduce((sum,{l})=>sum+heldDeposit(l),0);
+    body=toolbar('सुरक्षा राशि')+table(['किरायेदार','मार्केट','दुकान संख्या','शेष सुरक्षा राशि','स्थिति',''],records.map(({l,t,s})=>[
+      escape(t?.name||l.tenant),escape(marketOf(s)?.name||'बिना मार्केट'),escape(s?shopNumber(s):'—'),money(heldDeposit(l)),
+      depositStatus(l),
       action('deposit-details',l.id,'विवरण देखें','details')+' '+depositReceiptActions(l)+' '+(l.deposit_returned_on?action('cancel-deposit-return',l.id,'वापसी रद्द करें','edit'):l.deposit>0?action('return-deposit',l.id,'वापस करें','pay'):'')
-    ]))+'<h2>कुल सुरक्षा राशि · '+money(records.reduce((sum,{l})=>sum+l.deposit,0))+'</h2><p>वापसी बाकी · '+money(held)+'</p>';
+    ]))+'<h2>कुल शेष सुरक्षा राशि · '+money(held)+'</h2>';
   } else if (route.startsWith('tenant/')) {
     const [tenantId, source] = route.slice(7).split('/');
     const tenant = ledger.tenants.find(t=>t.id===tenantId);
     body = source==='shops'
       ? '<a class="button" href="#shops">← दुकानें</a>'
+      : source==='former' ? '<a class="button" href="#tenants/former">← पुराने किरायेदार</a>'
       : '<a class="button" href="#tenants">← किरायेदार</a>';
     if (tenant) {
       const hasActiveLease = ledger.leases.some(l=>l.tenant_id===tenant.id && (!l.end_month || l.end_month>=current));
@@ -1031,7 +1041,8 @@ function render(error = '') {
           l.deposit_returned_on ? showDate(l.deposit_returned_on) : l.deposit ? 'वापसी बाकी' : '—',
           l.end_month ? showMonth(l.end_month)+' तक' : 'जारी',
           (l.deposit>0&&l.deposit_receipt_number?escape(l.deposit_receipt_number)+' ':'')+(!l.end_month||l.deposit>0?depositReceiptActions(l):'—'),
-          l.deposit_returned_on ? action('cancel-deposit-return',l.id,'वापसी रद्द करें','edit')+(!l.end_month?' '+action('end',l.id,'समाप्त करें'):'') : l.deposit && (!l.end_month||l.deposit_return_cancelled) ? action('return-deposit',l.id,'सुरक्षा राशि वापस करें') : l.end_month?'':action('end',l.id,'समाप्त करें')
+          (l.deposit_returned_on ? action('cancel-deposit-return',l.id,'वापसी रद्द करें','edit')+' ' : '')+
+          (!l.end_month ? vacateShopAction(l) : heldDeposit(l)>0 ? action('return-deposit',l.id,'सुरक्षा राशि वापस करें') : '')
         ]));
     }
   } else if (route === 'markets') {
@@ -1053,7 +1064,7 @@ function render(error = '') {
     const currentRentByLease = new Map(rentRows(current).map(row=>[row.l.id,row]));
     const rows = activeShops().filter(inMarket).sort(compareShops).map(s=>{
       const allocations = ledger.leases.filter(l=>l.shop_id===s.id);
-      const currentLease = allocations.find(l=>includesMonth(l,current));
+      const currentLease = allocations.find(isOccupied);
       const nextLease = allocations.filter(l=>l.start_month>current).at(-1);
       const allocation = s.is_blocked ? null : currentLease || nextLease;
       const tenant = allocation ? tenantFor(allocation) : null;
@@ -1071,10 +1082,10 @@ function render(error = '') {
       const remove = !s.is_blocked && !allocations.some(l=>!l.end_month || l.end_month>=current)
         ? ' '+action('archive-shop',s.id,'दुकान हटाएँ') : '';
       return [escape(marketOf(s)?.name || '—'),escape(shopNumber(s)),escape(s.address),status,tenantDetails,paidStatus,
-        action('shop',s.id,'संपादित करें')+remove+pay];
+        action('shop',s.id,'संपादित करें')+remove+pay+(currentLease&&!currentLease.end_month&&!s.is_blocked?' '+vacateShopAction(currentLease):'')];
     });
     body = toolbar('दुकानें',marketPicker()+action('shop','','दुकान जोड़ें')) + table(headers,rows);
-  } else if (route === 'tenants' || route === 'tenants/deposits') {
+  } else if (['tenants','tenants/deposits','tenants/former'].includes(route)) {
     const receiptsByLease = new Map();
     for (const receipt of receiptRows()) {
       for (const leaseId of new Set(receipt.items.map(item=>item.lease_id))) {
@@ -1084,10 +1095,14 @@ function render(error = '') {
       }
     }
     const assignedMarkets = new Map();
+    const formerLeases = [];
     for (const l of ledger.leases) {
-      if (l.end_month && l.end_month<=current) continue;
+      if (l.end_month && l.end_month<=current) {
+        formerLeases.push(l);
+        continue;
+      }
       if (!assignedMarkets.has(l.tenant_id)) assignedMarkets.set(l.tenant_id,new Set());
-      assignedMarkets.get(l.tenant_id).add(shop(l.shop_id).market_id || 'unassigned');
+      assignedMarkets.get(l.tenant_id).add(shop(l.shop_id)?.market_id || 'unassigned');
     }
     const dueMonths = new Set([current]);
     for (const l of ledger.leases) {
@@ -1117,7 +1132,7 @@ function render(error = '') {
       '<p>चुने गए माह तक जिन किरायेदारों का किराया बाकी है, उनकी सूची।</p>'+tenantDueTable();
     const firstShop = new Map();
     for (const allocation of ledger.leases) {
-      if (allocation.end_month && allocation.end_month<current) continue;
+      if (allocation.end_month && allocation.end_month<=current) continue;
       const assignedShop = shop(allocation.shop_id);
       if (!assignedShop || (tenantListMarket && (assignedShop.market_id || 'unassigned')!==tenantListMarket)) continue;
       const future = allocation.start_month>current;
@@ -1127,7 +1142,9 @@ function render(error = '') {
         firstShop.set(allocation.tenant_id,{shop:assignedShop,future});
       }
     }
-    const visibleTenants = ledger.tenants.filter(t=>!t.is_archived && (!tenantListMarket ||
+    const formerTenantIds = new Set(formerLeases.map(l=>l.tenant_id));
+    const visibleTenants = ledger.tenants.filter(t=>!t.is_archived &&
+      (!formerTenantIds.has(t.id) || assignedMarkets.has(t.id)) && (!tenantListMarket ||
       (tenantListMarket==='no-allocation' ? !assignedMarkets.has(t.id) : assignedMarkets.get(t.id)?.has(tenantListMarket))))
       .sort((a,b)=>{
         const first = firstShop.get(a.id);
@@ -1139,7 +1156,7 @@ function render(error = '') {
       '<option value="no-allocation"'+(tenantListMarket==='no-allocation'?' selected':'')+'>बिना आवंटन</option></select></label>';
     const tenantListContent = toolbar('किरायेदार',tenantMarketPicker+action('tenant','','किरायेदार जोड़ें','add-tenant')+' '+action('lease','','आवंटन करें','assign')+' '+action('import-tenants','','Excel इम्पोर्ट','import')+' <a class="button action-template" href="/kirayedaar-import-template.xlsx?v=father1" download>Excel टेम्पलेट</a>') +
       table(['किरायेदार','पिता का नाम','मोबाइल नंबर','अभी किराये पर ली गई दुकानें',''],visibleTenants.map(t=>{
-        const allocations = ledger.leases.filter(l=>l.tenant_id===t.id && (!l.end_month || l.end_month>=current));
+        const allocations = ledger.leases.filter(l=>l.tenant_id===t.id && (!l.end_month || l.end_month>current));
         const shops = new Set(allocations.map(l=>l.shop_id));
         const currentLease = allocations.find(isOccupied) || allocations[0];
         const hasActiveLease = ledger.leases.some(l=>l.tenant_id===t.id && (!l.end_month || l.end_month>=current));
@@ -1157,6 +1174,15 @@ function render(error = '') {
           allocations.filter(isOccupied).map(l=>shop(l.shop_id)).sort(compareShops).map(s=>escape(shopLabel(s))).join('<br>') || '—',
           '<a class="button action-details" href="#tenant/'+escape(t.id)+'">विवरण</a> '+statusAction+tenancyActions];
       }));
+    const formerContent = toolbar('पुराने किरायेदार')+
+      table(['किरायेदार','मोबाइल नंबर','खाली की गई दुकान','अंतिम किराया माह','सुरक्षा राशि','स्थिति',''],formerLeases
+        .sort((a,b)=>b.end_month.localeCompare(a.end_month)||compareLeaseShops(a,b)).map(l=>{
+          const t=tenantFor(l);
+          return [escape(t?.name||l.tenant),escape(formatMobile(t?.phone||l.phone)||'—'),
+            escape(shopLabel(shop(l.shop_id))),showMonth(l.end_month),depositStatus(l),
+            assignedMarkets.has(l.tenant_id)?'अन्य दुकानें आवंटित हैं':'सभी आवंटन समाप्त',
+            t?'<a class="button action-details" href="#tenant/'+escape(t.id)+'/former">विवरण</a>':'—'];
+        }));
     const tenancyLeases=shopFilterLeases(ledger.leases,tenancyShopFilter);
     const tenancyControls='<div class="shop-filter-row">'+shopFilterControls('tenancy',tenancyShopFilter,tenancyLeases)+'</div>';
     const tenancyRecordContent = toolbar('किरायेदारी का रिकॉर्ड',tenancyControls) + table(['दुकान','किरायेदार','फ़ोन','मासिक किराया','शुरुआती माह','अंतिम माह','जमा भुगतान',''],tenancyLeases
@@ -1169,23 +1195,25 @@ function render(error = '') {
     const depositRecords=depositLeases.filter(l=>!depositShopFilter.shopId || l.shop_id===depositShopFilter.shopId)
       .map(l=>({l,t:tenantFor(l),s:shop(l.shop_id)}))
       .sort((a,b)=>compareShops(a.s,b.s));
-    const heldDeposits=depositRecords.filter(({l})=>!l.deposit_returned_on).reduce((sum,{l})=>sum+l.deposit,0);
+    const heldDeposits=depositRecords.reduce((sum,{l})=>sum+heldDeposit(l),0);
     const depositControls='<div class="shop-filter-row">'+shopFilterControls('deposit',depositShopFilter,depositLeases)+'</div>';
-    const depositContent=toolbar('सुरक्षा राशि',depositControls)+table(['किरायेदार','मार्केट','दुकान संख्या','जमा सुरक्षा राशि','स्थिति',''],depositRecords.map(({l,t,s})=>[
-      escape(t?.name||l.tenant),escape(marketOf(s)?.name||'बिना मार्केट'),escape(s?shopNumber(s):'—'),money(l.deposit),
-      l.deposit_returned_on?'वापस · '+showDate(l.deposit_returned_on):l.deposit>0?'जमा':'जमा नहीं',
+    const depositContent=toolbar('सुरक्षा राशि',depositControls)+table(['किरायेदार','मार्केट','दुकान संख्या','शेष सुरक्षा राशि','स्थिति',''],depositRecords.map(({l,t,s})=>[
+      escape(t?.name||l.tenant),escape(marketOf(s)?.name||'बिना मार्केट'),escape(s?shopNumber(s):'—'),money(heldDeposit(l)),
+      depositStatus(l),
       action('deposit-details',l.id,'विवरण देखें','details')+' '+depositReceiptActions(l)+' '+(l.deposit_returned_on?action('cancel-deposit-return',l.id,'वापसी रद्द करें','edit'):l.deposit>0?action('return-deposit',l.id,'वापस करें','pay'):'')
-    ]))+'<h2>कुल सुरक्षा राशि · '+money(depositRecords.reduce((sum,{l})=>sum+l.deposit,0))+'</h2><p>वापसी बाकी · '+money(heldDeposits)+'</p>';
+    ]))+'<h2>कुल शेष सुरक्षा राशि · '+money(heldDeposits)+'</h2>';
     body = '<nav class="tenant-tabs" aria-label="किरायेदार पेज">'+
       '<button type="button" class="tenant-tab" data-tenant-tab="tenants" aria-pressed="'+(tenantTab==='tenants')+'">किरायेदार</button>'+
       '<button type="button" class="tenant-tab" data-tenant-tab="defaulters" aria-pressed="'+(tenantTab==='defaulters')+'">बकायेदार</button>'+
       '<button type="button" class="tenant-tab" data-tenant-tab="leases" aria-pressed="'+(tenantTab==='leases')+'">किरायेदारी का रिकॉर्ड</button>'+
       '<button type="button" class="tenant-tab" data-tenant-tab="deposits" aria-pressed="'+(tenantTab==='deposits')+'">सुरक्षा राशि</button>'+
+      '<button type="button" class="tenant-tab" data-tenant-tab="former" aria-pressed="'+(tenantTab==='former')+'">पुराने किरायेदार</button>'+
       '</nav>'+
       '<section class="tenant-tab-panel"'+(tenantTab==='tenants'?'':' hidden')+'>'+tenantListContent+'</section>'+
       '<section class="tenant-tab-panel"'+(tenantTab==='defaulters'?'':' hidden')+'>'+defaultersContent+'</section>'+
       '<section class="tenant-tab-panel"'+(tenantTab==='leases'?'':' hidden')+'>'+tenancyRecordContent+'</section>'+
-      '<section class="tenant-tab-panel"'+(tenantTab==='deposits'?'':' hidden')+'>'+depositContent+'</section>';
+      '<section class="tenant-tab-panel"'+(tenantTab==='deposits'?'':' hidden')+'>'+depositContent+'</section>'+
+      '<section class="tenant-tab-panel"'+(tenantTab==='former'?'':' hidden')+'>'+formerContent+'</section>';
   } else if (route === 'rent') {
     const rentLeases=shopFilterLeases(ledger.leases,rentShopFilter);
     const inRentShop=l=>matchesMarket(shop(l.shop_id),rentShopFilter.market) &&
@@ -1384,6 +1412,8 @@ function render(error = '') {
   }));
   document.querySelectorAll('[data-tenant-tab]').forEach(button=>button.addEventListener('click',()=>{
     tenantTab=button.dataset.tenantTab;
+    const tabRoute = ['deposits','former'].includes(tenantTab) ? 'tenants/'+tenantTab : 'tenants';
+    history.replaceState(null,'','#'+tabRoute);
     render();
     document.querySelector('[data-tenant-tab="'+tenantTab+'"]')?.focus();
   }));
@@ -1544,6 +1574,7 @@ root.addEventListener('click',async event=>{
     if (!l?.deposit_returned_on) return;
     dialog('सुरक्षा राशि वापसी रद्द करें','<p>'+escape(tenantFor(l)?.name||l.tenant)+' · '+escape(shopLabel(shop(l.shop_id)))+'</p>'+
       '<p>वापसी की तारीख · '+showDate(l.deposit_returned_on)+' · '+money(l.deposit)+'</p>'+
+      (l.end_month?'<p>इससे राशि शेष सुरक्षा राशि में फिर जुड़ जाएगी। दुकान का आवंटन समाप्त ही रहेगा।</p>':'')+
       '<p>केवल गलत दर्ज हुई वापसी रद्द करें। जमा राशि फिर से बकाया वापसी में आ जाएगी। पुरानी वापसी का रिकॉर्ड सुरक्षित रहेगा। किरायेदारी की समाप्ति की तारीख नहीं बदलेगी।</p>'+
       '<label>वापसी रद्द करने का कारण<textarea name="reason" required minlength="3" maxlength="1000" rows="3"></textarea></label>'+
       '<label>एडमिनिस्ट्रेटिव पासवर्ड<input type="password" name="password" minlength="8" maxlength="20" required autocomplete="current-password"></label>',
@@ -1677,11 +1708,10 @@ root.addEventListener('click',async event=>{
       '</select></label><label>मार्केट<select name="market_id" required><option value="">मार्केट चुनें</option>'+
       activeMarkets().map(m=>'<option value="'+escape(m.id)+'">'+escape(m.name)+'</option>').join('')+
       (options.some(s=>!s.market_id)?'<option value="unassigned">बिना मार्केट</option>':'')+'</select></label>'+
-      '<fieldset><legend>दुकानें चुनें</legend><div id="allocation-shops">पहले मार्केट चुनें</div></fieldset>'+
-
-      '<label>मासिक किराया प्रति दुकान (₹)<input type="number" name="rent" min="0" step=".01" required></label>'+
       '<label>किराया शुरू होने का महीना<select name="start_month" required><option value="">महीना चुनें</option>'+
       startMonthOptions(ledger.today)+'</select></label>'+
+      '<fieldset><legend>दुकानें चुनें</legend><div id="allocation-shops">पहले मार्केट और शुरुआती महीना चुनें</div></fieldset>'+
+      '<label>मासिक किराया प्रति दुकान (₹)<input type="number" name="rent" min="0" step=".01" required></label>'+
       '<label>शुरुआती बकाया प्रति दुकान (₹)<input type="number" name="opening" min="0" step=".01" value="0"></label>'+
       '<label>जमा सुरक्षा राशि प्रति दुकान (₹)<input type="number" name="deposit" min="0" step=".01" value="0"></label>',
       'leases',d=>{
@@ -1706,17 +1736,33 @@ root.addEventListener('click',async event=>{
       tenantSelect.value=tenants.some(t=>t.id===selectedTenant)?selectedTenant:'';
     });
     const marketSelect = modal.querySelector('[name="market_id"]');
+    const monthSelect = modal.querySelector('[name="start_month"]');
     const shopList = modal.querySelector('#allocation-shops');
-    marketSelect.addEventListener('change',()=>{
+    const updateShops = ()=>{
       const selected = marketSelect.value;
-      const shops = options.filter(s=>(s.market_id || 'unassigned')===selected);
+      const start = monthSelect.value;
+      if (!selected || !start) {
+        shopList.textContent='पहले मार्केट और शुरुआती महीना चुनें';
+        return;
+      }
+      const shops = options.filter(s=>(s.market_id || 'unassigned')===selected &&
+        !ledger.leases.some(l=>l.shop_id===s.id && (!l.end_month || l.end_month>=start)));
       shopList.innerHTML = shops.length ? shops.map(s=>'<label><span><input type="checkbox" name="shop_'+escape(s.id)+'"> '+escape(shopNumber(s))+'</span></label>').join('')
-        : selected ? 'कोई दुकान उपलब्ध नहीं है' : 'पहले मार्केट चुनें';
-    });
+        : 'इस महीने से कोई दुकान उपलब्ध नहीं है।';
+    };
+    marketSelect.addEventListener('change',updateShops);
+    monthSelect.addEventListener('change',updateShops);
   }
   if (name==='end') {
-    dialog('किरायेदारी समाप्त करें','<label>किराये का अंतिम महीना<input type="month" name="end_month" min="'+lease(id).start_month+
-      '" value="'+ledger.today.slice(0,7)+'" required></label>'+passwordField,'end-lease',d=>({...d,id}),'किरायेदारी समाप्त करें');
+    const l=lease(id);
+    if (!l || l.end_month) return;
+    const lastPaidMonth=ledger.payments.reduce((last,p)=>p.lease_id===id && p.month!=='opening' && p.month>last ? p.month : last,l.start_month);
+    const suggestedMonth=l.deposit_returned_on?.slice(0,7)||ledger.today.slice(0,7);
+    dialog('दुकान का आवंटन समाप्त करें','<p>'+escape(shopLabel(shop(l.shop_id)))+
+      ' · '+escape(tenantFor(l)?.name||l.tenant)+'</p><p>इस दुकान का शुरुआती बकाया और अंतिम माह तक का पूरा किराया जमा होना चाहिए।</p>'+
+      '<label>किराये का अंतिम महीना<input type="month" name="end_month" min="'+lastPaidMonth+'" value="'+
+      (suggestedMonth<lastPaidMonth?lastPaidMonth:suggestedMonth)+'" required></label>'+passwordField,
+      'end-lease',d=>({...d,id}),'आवंटन समाप्त करें');
   }
   if (['payment','opening-payment','tenant-payment'].includes(name)) openTenantPayment(name,id);
   if (name==='print-defaulters') {
