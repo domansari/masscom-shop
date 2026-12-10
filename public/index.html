@@ -6,8 +6,8 @@
   <link rel="icon" type="image/png" href="/abc.png">
 <link rel="apple-touch-icon" href="/abc.png">
   <title>मासकॉम दुकान किराया प्रबंधन</title>
-  <link rel="stylesheet" href="/styles.css?v=rent-navigation-v2">
-  <script type="module" src="/app.js?v=rent-navigation-v2"></script>
+  <link rel="stylesheet" href="/styles.css?v=rent-navigation-v3">
+  <script type="module" src="/app.js?v=rent-navigation-v3"></script>
 </head>
 <body>
   <header>
@@ -20,8 +20,9 @@
       <button id="logout" hidden>लॉग आउट</button>
     </div>
   </header>
-  <div id="rent-dashboard-heading" hidden></div>
-  <div id="rent-navigation" hidden>
+  <div id="rent-shell" hidden>
+    <div id="rent-dashboard-heading"></div>
+    <div id="rent-navigation">
     <nav class="rent-nav-row" aria-label="किराया प्रबंधन">
       <a href="#dashboard">डैशबोर्ड</a>
       <a href="#shop-markets">मार्केट और दुकानें</a>
@@ -42,6 +43,7 @@
       <a href="#tenants/deposits">सुरक्षा राशि</a>
       <a href="#tenants/former">पुराने किरायेदार</a>
     </nav>
+    </div>
   </div>
   <p id="connection-status" role="status" hidden>इंटरनेट कनेक्शन नहीं है। कृपया इंटरनेट से जुड़ें।</p>
   <main id="app"><p role="status">लोड हो रहा है…</p></main>
