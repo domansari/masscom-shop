@@ -1490,10 +1490,10 @@ function dialog(title,fields,route,convert,button='सेव करें',after
     '<div class="toolbar"><button type="button" id="cancel">रद्द करें</button><button class="primary" type="submit">'+button+'</button></div></form>';
   modal.querySelector('#cancel').onclick=()=>modal.close();
   modal.querySelector('form').onsubmit=event=>submit(event,async values=>{
-    await api(route,await convert(values,event.submitter));
+    const result=await api(route,await convert(values,event.submitter));
     modal.close();
     await load();
-    afterSave?.();
+    afterSave?.(result);
   });
   modal.showModal();
 }
@@ -1722,6 +1722,7 @@ root.addEventListener('click',async event=>{
   }
   if (name==='lease') {
     let allocationTenant;
+    let createDepositReceipts;
     const options=activeShops().filter(s=>!s.is_blocked && !ledger.leases.some(l=>l.shop_id===s.id&&!l.end_month));
     const tenantOptions = tenants=>'<option value="">किरायेदार चुनें</option>'+
       tenants.map(t=>'<option value="'+escape(t.id)+'">'+escape(t.name+(t.phone?' · '+formatMobile(t.phone):''))+'</option>').join('');
@@ -1737,13 +1738,28 @@ root.addEventListener('click',async event=>{
       '<fieldset><legend>दुकानें चुनें</legend><div id="allocation-shops">पहले मार्केट और शुरुआती महीना चुनें</div></fieldset>'+
       '<label>मासिक किराया प्रति दुकान (₹)<input type="number" name="rent" min="0" step=".01" required></label>'+
       '<label>शुरुआती बकाया प्रति दुकान (₹)<input type="number" name="opening" min="0" step=".01" value="0"></label>'+
-      '<label>जमा सुरक्षा राशि प्रति दुकान (₹)<input type="number" name="deposit" min="0" step=".01" value="0"></label>',
+      '<label>जमा सुरक्षा राशि प्रति दुकान (₹)<input type="number" name="deposit" min="0" step=".01" value="0"></label>'+
+      '<fieldset id="allocation-deposit-payment" hidden disabled><legend>सुरक्षा राशि की नई रसीद</legend>'+
+      '<label>जमा तारीख<input type="date" name="deposit_paid_on" value="'+escape(ledger.today)+'" max="'+escape(ledger.today)+'" required></label>'+
+      '<label>भुगतान माध्यम<select name="deposit_method" required><option value="">चुनें</option>'+
+      Object.entries(methods).map(([key,label])=>'<option value="'+escape(key)+'">'+escape(label)+'</option>').join('')+'</select></label>'+
+      '<label>भुगतान रेफरेंस<input name="deposit_reference" maxlength="120"></label>'+
+      '<div id="allocation-deposit-numbers"></div></fieldset>',
       'leases',d=>{
       const shop_ids = Object.keys(d).filter(key=>key.startsWith('shop_')).map(key=>key.slice(5));
       if (!shop_ids.length) throw new Error('कम से कम एक दुकान चुनें।');
       allocationTenant=d.tenant_id;
-      return {shop_ids,tenant_id:d.tenant_id,start_month:d.start_month,rent:minor(d.rent),opening:minor(d.opening),deposit:minor(d.deposit)};
-    },'सेव करें',()=>{if(allocationTenant)location.hash='tenant/'+encodeURIComponent(allocationTenant);});
+      const deposit=minor(d.deposit);
+      createDepositReceipts=deposit>0;
+      const deposit_receipt=createDepositReceipts?{
+        paid_on:d.deposit_paid_on,method:d.deposit_method,reference:d.deposit_reference,
+        numbers:shop_ids.map(shopId=>d['receipt_'+shopId])
+      }:undefined;
+      return {shop_ids,tenant_id:d.tenant_id,start_month:d.start_month,rent:minor(d.rent),opening:minor(d.opening),deposit,deposit_receipt};
+    },'आवंटन सेव करें',({lease_ids})=>{
+      location.hash='tenant/'+encodeURIComponent(allocationTenant);
+      if (createDepositReceipts && lease_ids?.length===1) openRentReceipt(lease_ids[0],false,true);
+    });
     const tenantMarket = modal.querySelector('[name="tenant_market"]');
     const tenantSelect = modal.querySelector('[name="tenant_id"]');
     if (id) tenantSelect.value=id;
@@ -1762,17 +1778,44 @@ root.addEventListener('click',async event=>{
     const marketSelect = modal.querySelector('[name="market_id"]');
     const monthSelect = modal.querySelector('[name="start_month"]');
     const shopList = modal.querySelector('#allocation-shops');
+    const depositInput=modal.querySelector('[name="deposit"]');
+    const paymentFields=modal.querySelector('#allocation-deposit-payment');
+    const paymentMethod=paymentFields.querySelector('[name="deposit_method"]');
+    const paymentReference=paymentFields.querySelector('[name="deposit_reference"]');
+    const numberFields=paymentFields.querySelector('#allocation-deposit-numbers');
+    const receiptNumbers=new Map();
+    const updateReceipts=()=>{
+      const hasDeposit=minor(depositInput.value)>0;
+      paymentFields.hidden=paymentFields.disabled=!hasDeposit;
+      if (!hasDeposit) return;
+      const selected=[...shopList.querySelectorAll('input:checked')].map(input=>input.name.slice(5));
+      numberFields.innerHTML=selected.map(shopId=>{
+        if (!receiptNumbers.has(shopId)) {
+          receiptNumbers.set(shopId,'SD-'+ledger.today.replaceAll('-','')+'-'+crypto.randomUUID().slice(0,13).replace('-','').toUpperCase());
+        }
+        return '<label>'+escape(shopLabel(shop(shopId)))+' · रसीद नंबर<input name="receipt_'+escape(shopId)+
+          '" value="'+escape(receiptNumbers.get(shopId))+'" maxlength="120" required></label>';
+      }).join('');
+    };
+    numberFields.addEventListener('input',event=>receiptNumbers.set(event.target.name.slice(8),event.target.value));
+    depositInput.addEventListener('input',updateReceipts);
+    shopList.addEventListener('change',updateReceipts);
+    paymentMethod.addEventListener('change',()=>{
+      paymentReference.required=Boolean(paymentMethod.value && paymentMethod.value!=='Cash');
+    });
     const updateShops = ()=>{
       const selected = marketSelect.value;
       const start = monthSelect.value;
       if (!selected || !start) {
         shopList.textContent='पहले मार्केट और शुरुआती महीना चुनें';
+        updateReceipts();
         return;
       }
       const shops = options.filter(s=>(s.market_id || 'unassigned')===selected &&
         !ledger.leases.some(l=>l.shop_id===s.id && (!l.end_month || l.end_month>=start)));
       shopList.innerHTML = shops.length ? shops.map(s=>'<label><span><input type="checkbox" name="shop_'+escape(s.id)+'"> '+escape(shopNumber(s))+'</span></label>').join('')
         : 'इस महीने से कोई दुकान उपलब्ध नहीं है।';
+      updateReceipts();
     };
     marketSelect.addEventListener('change',updateShops);
     monthSelect.addEventListener('change',updateShops);

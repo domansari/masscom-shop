@@ -73,6 +73,9 @@ function text(value, max = 120) {
   return typeof value === 'string' ? value.trim().slice(0,max) : '';
 }
 const validAmount = amount => Number.isSafeInteger(amount) && amount > 0 && amount <= 10000000000;
+const validDepositPayment = (paidOn, method, reference) =>
+  dateValid(paidOn) && paidOn<=day() &&
+  ['Cash','UPI','Bank Transfer','Cheque'].includes(method) && (method==='Cash' || Boolean(reference));
 
 
 const bazaarSeed = [
@@ -562,8 +565,7 @@ export async function onRequest({request,env}) {
     if (method==='POST' && route==='save-deposit-receipt') {
       const receiptNo=text(data.receipt_number,120), reference=text(data.reference,120), paymentMethod=data.method;
       const amount=data.deposit, paidOn=data.paid_on, leaseId=text(data.id,120);
-      if (!receiptNo || !validAmount(amount) || !dateValid(paidOn) || paidOn>day() ||
-          !['Cash','UPI','Bank Transfer','Cheque'].includes(paymentMethod) || (paymentMethod!=='Cash' && !reference))
+      if (!receiptNo || !validAmount(amount) || !validDepositPayment(paidOn,paymentMethod,reference))
         return send({error:'रसीद नंबर, राशि, तारीख, भुगतान माध्यम और आवश्यक रेफरेंस सही दर्ज करें।'},400);
       const existing=await db.prepare('SELECT * FROM leases WHERE id=?').bind(leaseId).first();
       if (!existing) return send({error:'आवंटन नहीं मिला।'},404);
@@ -1137,8 +1139,24 @@ export async function onRequest({request,env}) {
       if (!Array.isArray(shopIds) || !shopIds.length || shopIds.length>127 ||
           shopIds.some(id=>typeof id!=='string' || !id || id.length>120) ||
           new Set(shopIds).size!==shopIds.length) return send({error:'कम से कम एक सही दुकान चुनें।'},400);
-      const requested = shopIds.map(shop_id=>({id:crypto.randomUUID(),shop_id,
-        deposit_receipt_number:deposit>0?'SD-'+crypto.randomUUID().toUpperCase():null}));
+      const payment=data.deposit_receipt;
+      let receiptNumbers;
+      let paidOn=deposit>0?day():null, method=null, reference=null;
+      if (payment!=null) {
+        reference=text(payment.reference,120)||null;
+        if (!deposit || !validDepositPayment(payment.paid_on,payment.method,reference) ||
+            !Array.isArray(payment.numbers) || payment.numbers.length!==shopIds.length ||
+            payment.numbers.some(number=>typeof number!=='string' || !number.trim() || number.trim().length>120)) {
+          return send({error:'सुरक्षा राशि की तारीख, भुगतान का तरीका, रेफरेंस और हर दुकान का रसीद नंबर जाँचें।'},400);
+        }
+        receiptNumbers=payment.numbers.map(number=>number.trim());
+        if (new Set(receiptNumbers.map(number=>number.toLowerCase())).size!==receiptNumbers.length)
+          return send({error:'हर दुकान का सुरक्षा राशि रसीद नंबर अलग रखें।'},400);
+        paidOn=payment.paid_on;
+        method=payment.method;
+      }
+      const requested = shopIds.map((shop_id,index)=>({id:crypto.randomUUID(),shop_id,
+        deposit_receipt_number:receiptNumbers?.[index]??(deposit>0?'SD-'+crypto.randomUUID().toUpperCase():null)}));
       if (data.rent===0) await ensureZeroRent(db);
       const result = await db.prepare(`WITH requested AS (
         SELECT json_extract(value,'$.id') AS id, json_extract(value,'$.shop_id') AS shop_id,
@@ -1149,13 +1167,14 @@ export async function onRequest({request,env}) {
           AND NOT EXISTS (SELECT 1 FROM archived_markets WHERE market_id=shops.market_id)
           AND NOT EXISTS (SELECT 1 FROM archived_shops WHERE shop_id=shops.id)
           AND NOT EXISTS (SELECT 1 FROM leases WHERE leases.shop_id=requested.shop_id AND (end_month IS NULL OR end_month>=?))
-      ) INSERT INTO leases (id,shop_id,tenant,phone,rent,start_month,tenant_id,opening,deposit,deposit_receipt_number,deposit_paid_on)
-      SELECT id,shop_id,?,?,?,?,?,?,?,deposit_receipt_number,? FROM available
+          AND NOT EXISTS (SELECT 1 FROM leases WHERE deposit_receipt_number=requested.deposit_receipt_number COLLATE NOCASE)
+      ) INSERT INTO leases (id,shop_id,tenant,phone,rent,start_month,tenant_id,opening,deposit,deposit_receipt_number,deposit_paid_on,deposit_method,deposit_reference)
+      SELECT id,shop_id,?,?,?,?,?,?,?,deposit_receipt_number,?,?,? FROM available
       WHERE (SELECT count(*) FROM available)=(SELECT count(*) FROM requested)
         AND EXISTS (SELECT 1 FROM tenants WHERE id=? AND is_active=1)`)
-        .bind(JSON.stringify(requested),startMonth,tenant.name,tenant.phone,data.rent,startMonth,tenant.id,opening,deposit,deposit>0?day():null,tenant.id).run();
-      if (!result.meta.changes) return send({error:'चुनी गई किसी दुकान का इस महीने से आवंटन उपलब्ध नहीं है। दुकानें दोबारा चुनें।'},409);
-      return send({ok:true});
+        .bind(JSON.stringify(requested),startMonth,tenant.name,tenant.phone,data.rent,startMonth,tenant.id,opening,deposit,paidOn,method,reference,tenant.id).run();
+      if (!result.meta.changes) return send({error:payment?'चुनी गई दुकान उपलब्ध नहीं है या कोई सुरक्षा राशि रसीद नंबर पहले से दर्ज है।':'चुनी गई किसी दुकान का इस महीने से आवंटन उपलब्ध नहीं है। दुकानें दोबारा चुनें।'},409);
+      return send({ok:true,lease_ids:requested.map(item=>item.id)});
     }
     if (method === 'POST' && ['return-deposit','cancel-deposit-return','end-lease'].includes(route)) {
       const failure = await verifyPassword(db,request,data.password);
