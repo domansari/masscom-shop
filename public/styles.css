@@ -207,7 +207,8 @@ label{display:grid;gap:6px;margin-bottom:12px}input,select{min-width:0}form{disp
 #management-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 #management-nav .button{display:inline-flex;align-items:center;min-height:36px;padding:5px 9px;font:600 clamp(.75rem,2.6vw,1rem) Inter,system-ui,sans-serif}
 #management-nav [aria-current]{background:#1e3a5f;border-color:#93c5fd}
-#logout{flex:none;margin-inline-start:auto}
+#logout{flex:none;margin-inline-start:auto;background:#b91c1c;border-color:#f87171;color:#fff}
+#logout:hover{background:#991b1b}
 @media(max-width:420px){
   .bar{width:calc(100% - 16px);gap:6px}
   #management-nav .button,#logout{padding-inline:6px;font-size:.75rem}
