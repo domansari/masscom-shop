@@ -1954,7 +1954,7 @@ function rentReceiptMarkup(receipt) {
       '<small class="receipt-month-count">'+monthCount+'</small></div>'+
       '<div class="rent-receipt-overlay receipt-art-bottom">'+artwork+amountValue+'</div>'+edited+'</article>';
   }
-  return '<article class="rent-receipt-paper"><div class="rent-receipt-heading">'+
+  return '<article class="rent-receipt-paper"><div class="rent-receipt-heading'+(isDeposit?' deposit-receipt-heading':'')+'">'+
     '<img src="/dashboard-logo.png" alt="लोगो" width="145" height="104"><h2>'+(isDeposit?'Security Deposit Receipt':'Receipt')+'</h2></div>'+
     '<div class="rent-receipt-reference"><p>नं <strong class="receipt-value-number">'+escape(displayId)+'</strong></p>'+
     '<p>दिनांक <strong>'+escape(date)+'</strong></p></div>'+
