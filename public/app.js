@@ -2378,20 +2378,37 @@ function openDashboardPayment() {
   const due=tenantOutstandingData(ledger.today.slice(0,7))
     .sort((a,b)=>a.name.localeCompare(b.name,'hi'));
   modal.innerHTML='<h2>किराया जमा करें</h2>'+
-    (due.length?'<form><label>किरायेदार चुनें<select name="renter" required><option value="">किरायेदार चुनें</option>'+
-      due.map((row,index)=>'<option value="'+index+'">'+escape(row.name+(row.phone?' · '+formatMobile(row.phone):'')+
-        ' · '+row.shops.map(item=>item.shop).join(', '))+' · '+money(row.total)+'</option>').join('')+
-      '</select></label><button class="primary" type="submit">पूरा बकाया भरें</button></form>':
+    (due.length?'<form><label>मार्केट चुनें<select name="market">'+marketOptions('',true)+'</select></label>'+
+      '<label>किरायेदार चुनें<select name="renter" required></select></label>'+
+      '<button class="primary" type="submit">पूरा बकाया भरें</button></form>':
       '<p>किसी किरायेदार का किराया बकाया नहीं है।</p>')+
     '<button type="button" id="cancel">बंद करें</button>';
   modal.querySelector('#cancel').onclick=()=>modal.close();
   const form=modal.querySelector('form');
-  if (form) form.onsubmit=event=>{
-    event.preventDefault();
-    const row=due[Number(new FormData(form).get('renter'))];
-    modal.close();
-    openTenantPayment(row.id?'tenant-payment':'payment',row.id||row.leaseId,'',true);
-  };
+  if (form) {
+    const market=form.elements.namedItem('market');
+    const renter=form.elements.namedItem('renter');
+    const button=form.querySelector('[type="submit"]');
+    const updateRenters=()=>{
+      const previous=renter.value;
+      const options=due.map((row,index)=>row.shops.some(item=>matchesMarket(item.leasedShop,market.value))
+        ? '<option value="'+index+'">'+escape(row.name+(row.phone?' · '+formatMobile(row.phone):'')+
+          ' · '+row.shops.map(item=>item.market+' '+item.shop).join(', '))+' · '+money(row.total)+'</option>'
+        : '').join('');
+      renter.innerHTML='<option value="">'+(options?'किरायेदार चुनें':'इस मार्केट में कोई बकायेदार नहीं है')+'</option>'+options;
+      if ([...renter.options].some(option=>option.value===previous)) renter.value=previous;
+      renter.disabled=button.disabled=!options;
+    };
+    market.onchange=updateRenters;
+    updateRenters();
+    form.onsubmit=event=>{
+      event.preventDefault();
+      if (!renter.value) return;
+      const row=due[Number(renter.value)];
+      modal.close();
+      openTenantPayment(row.id?'tenant-payment':'payment',row.id||row.leaseId,'',true);
+    };
+  }
   modal.showModal();
 }
 function openTenantPayment(name,id,shopId='',fillDue=false) {
