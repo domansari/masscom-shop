@@ -43,3 +43,11 @@ for (const payload of ['<!DOCTYPE html>', JSON.stringify({error:{code:132001}})]
   assert.equal(await call('send'),422);
   assert.equal(sql.prepare('SELECT proof FROM wa_recovery').get().proof,null);
 }
+assert.equal(sql.prepare('SELECT sends FROM wa_recovery').get().sends,0);
+assert.equal(await call('send'),429);
+advance();
+assert.equal(await call('send'),422);
+sql.exec('UPDATE wa_recovery SET sends=3,sent=sent-61000');
+const blocked=await recovery(req,env,db,{action:'send',purpose:'login'},'admin');
+assert.equal(blocked.status,429);
+assert.match((await blocked.json()).error,/एक घंटे.*\d\d:\d\d:\d\d/);
