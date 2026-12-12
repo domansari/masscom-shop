@@ -10,11 +10,12 @@ let code;
 globalThis.fetch=async (url,{body})=>{
  const data=JSON.parse(body);
  assert.equal(data.to,'919000000000');
+ assert.equal(data.template.language.code,'en');
  code=data.template.components[0].parameters[0].text;
  assert.match(code,/^\d{6}$/);
  return Response.json({messages:[{id:'mock'}]});
 };
-const env={RECOVERY_WHATSAPP:'9000000000',WHATSAPP_ACCESS_TOKEN:'mock',WHATSAPP_PHONE_NUMBER_ID:'123',WHATSAPP_OTP_TEMPLATE:'test'};
+const env={RECOVERY_WHATSAPP:'9000000000',WHATSAPP_ACCESS_TOKEN:'mock',WHATSAPP_PHONE_NUMBER_ID:'123',WHATSAPP_OTP_TEMPLATE:'masscom_login_otp',WHATSAPP_OTP_LANGUAGE:'en_US'};
 const req=new Request('https://example.org/api/wa-recovery',{method:'POST',headers:{Origin:'https://example.org'}});
 const call=async(action,purpose='login',value=code)=> (await recovery(req,env,db,{action,purpose,code:value,password:'password1',to:'919999999999'},'admin',()=>new Response('ok'),()=>new Response('changed',{status:201}))).status;
 const advance=()=>sql.exec('UPDATE wa_recovery SET sent=sent-61000');
