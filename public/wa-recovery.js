@@ -50,8 +50,11 @@ export function mountRecovery(form,hi=false){
         body.code=otp.value.trim();
         if(purpose==='reset')body.password=password.value;
       }
-      const response=await fetch('/api/wa-recovery',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-      const data=await response.json();
+      const response=await fetch('/api/wa-recovery',{method:'POST',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(body)});
+      const data=await response.json().catch(()=>null);
+      if(!data || (response.ok && data.ok!==true)){
+        throw Error('सर्वर से सही जवाब नहीं मिला (HTTP '+response.status+'). यदि कोड मिला है तो यहीं दर्ज करें।');
+      }
       if(!response.ok)throw Error(data.error||t('Try again.','फिर प्रयास करें।'));
       if(action==='send'){
         clear();next=Date.now()+60000;fields.hidden=false;reset.hidden=purpose!=='reset';
@@ -64,7 +67,13 @@ export function mountRecovery(form,hi=false){
         if(data.token)sessionStorage.setItem('mv_token',data.token);
         location.reload();
       }
-    }catch(e){status.textContent=e.message}
+    }catch(e){
+      if(action==='send'){
+        fields.hidden=false;
+        reset.hidden=purpose!=='reset';
+      }
+      status.textContent=e instanceof TypeError?'सर्वर से संपर्क नहीं हुआ। इंटरनेट जाँचें।':e.message;
+    }
     finally{send.disabled=verify.disabled=mode.disabled=false}
   }
   send.onclick=()=>run('send');

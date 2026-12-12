@@ -36,3 +36,9 @@ const record=await passwordRecord('password1');
 assert(await matches('password1',record,(a,b)=>a===b));
 assert(!await matches('password2',record,(a,b)=>a===b));
 console.log('Recovery tests passed');
+for (const payload of ['<!DOCTYPE html>', JSON.stringify({error:{code:132001}})]) {
+  sql.exec('DELETE FROM wa_recovery');
+  globalThis.fetch=async()=>new Response(payload,{status:400});
+  assert.equal(await call('send'),422);
+  assert.equal(sql.prepare('SELECT proof FROM wa_recovery').get().proof,null);
+}
