@@ -1,3 +1,4 @@
+import {recovery} from '../../lib/recovery.js';
 import {sandboxRoute,sandboxWebhook} from '../../lib/cashfree-sandbox.js';
 import {ensureBackupTables,ensureReceiptArtwork,ensureReceiptEditColumns,ensureDepositReceiptColumns,depositCancellationSql,shopBackupRoute,shopDriveCallback} from '../../lib/shop-backup.js';
 const sessionCookie = 'shop_session';
@@ -544,9 +545,7 @@ export async function onRequest({request,env}) {
       if (!updated.meta.changes) return send({error:'यह रीसेट लिंक इस्तेमाल हो चुका है। नया लिंक मँगाएँ।'},400);
       return send({ok:true});
     }
-    if (method === 'POST' && route === 'login') {
-      const failure = await verifyPassword(db,request,data.password);
-      if (failure) return failure;
+    const openAdminSession = async () => {
       const id = crypto.randomUUID();
       const now = Date.now();
       await db.batch([
@@ -554,6 +553,24 @@ export async function onRequest({request,env}) {
         db.prepare('INSERT INTO sessions VALUES (?, ?)').bind(id,now + 28800000)
       ]);
       return send({ok:true},200,id);
+    }
+    if (method === 'POST' && route === 'wa-recovery') {
+      return await recovery(request,env,db,data,'admin',openAdminSession,async password=>{
+        const salt=randomHex(16);
+        const hash=await passwordHash(password,salt);
+        await db.batch([
+          db.prepare('UPDATE admin_credentials SET salt=?,password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE id=1').bind(salt,hash),
+          db.prepare('DELETE FROM admin_password_resets'),
+          db.prepare('DELETE FROM sessions'),
+          db.prepare('DELETE FROM login_attempts')
+        ]);
+        return send({ok:true});
+      });
+    }
+    if (method === 'POST' && route === 'login') {
+      const failure = await verifyPassword(db,request,data.password);
+      if (failure) return failure;
+      return await openAdminSession();
     }
     const id = request.headers.get('Cookie')?.match(/(?:^|; )shop_session=([a-f0-9-]{36})(?:;|$)/)?.[1];
     if (!id || !await db.prepare('SELECT id FROM sessions WHERE id=? AND expires>?').bind(id,Date.now()).first()) {
