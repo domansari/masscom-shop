@@ -7,7 +7,7 @@ Cloudflare Pages app for shop records, tenancy history, monthly rent, partial pa
 1. Create a separate D1 database named `masscom-shop-rent` and apply `schema.sql` followed by `migrations/001_markets_and_tenants.sql` and `migrations/002_opening_balance_and_deposit.sql`, then `migrations/003_upi_transaction_id.sql`, then `migrations/004_manual_receipt_number.sql` and `migrations/005_tenant_profile.sql`, then `migrations/006_tenant_photo.sql`, then `migrations/007_tenant_id_number.sql`, then `migrations/008_combined_receipts.sql`, then `migrations/009_tenant_father_name.sql`, then `migrations/010_shop_blocked.sql`, then `migrations/011_tenant_status_and_deposit_receipts.sql` and `migrations/012_deposit_returns.sql` and `migrations/013_admin_password_reset.sql`.
 2. Create a Pages project named `masscom-shop` with GitHub repository `domansari/masscom-shop`, production branch `main`, no framework or build command, and output directory `public`.
 3. In the Pages project, add the D1 binding `SHOP_DB` pointing to `masscom-shop-rent`. Add a production secret named `ADMIN_PASSWORD` with a randomly generated password of 8–20 characters. Redeploy after changing settings.
-4. Open the Pages URL, sign in, and check the empty ledger. Add `shop.masscom.co.in` under the Pages project's Custom Domains.
+4. Open the Pages URL, sign in, and check the empty ledger. Add `rent.masscom.co.in` under the renamed `masscom-rent` Pages project's Custom Domains; retain `shop.masscom.co.in` until migration testing is complete.
 
 Each tenancy uses a fixed monthly rate and inclusive first and last billable months. A new tenancy can begin the month after the old tenancy ends. Previous months with unpaid balances count as arrears. Payments are recorded against the rent month selected by the admin.
 
@@ -16,7 +16,7 @@ Each tenancy uses a fixed monthly rate and inclusive first and last billable mon
 
 The first request seeds a salted PBKDF2 password hash in D1 from the existing `ADMIN_PASSWORD` secret. Password resets replace that D1 hash, expire after 30 minutes, can only be used once, and revoke all sessions.
 
-To send reset emails, onboard `masscom.co.in` under Cloudflare Email Service > Email Sending, verify `info@masscom.co.in` as a destination address, and create a Cloudflare API token with Email Sending Edit permission for this account. In the Pages project's Production Variables and Secrets, set `CF_ACCOUNT_ID`, `ADMIN_EMAIL_FROM` (an onboarded sender such as `info@masscom.co.in`), and `CF_EMAIL_API_TOKEN` as an encrypted Secret. Optionally set `APP_BASE_URL` to `https://shop.masscom.co.in`. Redeploy after saving the settings. The reset link is sent only to `info@masscom.co.in`.
+To send reset emails, onboard `masscom.co.in` under Cloudflare Email Service > Email Sending, verify `info@masscom.co.in` as a destination address, and create a Cloudflare API token with Email Sending Edit permission for this account. In the Pages project's Production Variables and Secrets, set `CF_ACCOUNT_ID`, `ADMIN_EMAIL_FROM` (an onboarded sender such as `info@masscom.co.in`), and `CF_EMAIL_API_TOKEN` as an encrypted Secret. Optionally set `APP_BASE_URL` to `https://rent.masscom.co.in`. Redeploy after saving the settings. The reset link is sent only to `info@masscom.co.in`.
 
 ## WhatsApp rent reminders
 
@@ -26,7 +26,7 @@ The tenant-management page sends the approved `rent_reminder_hi` Utility templat
 
 Open the gear beside the bazaar summary. PC backups contain both the rent ledger and the bazaar register. Sessions, admin credentials and Google OAuth tokens stay on the current installation. A full restore replaces the current business records, requires the current admin password and runs in one database transaction. Download a PC backup before restoring over an existing ledger.
 
-To enable Google Drive, enable Drive API in Google Cloud and create a Web OAuth client with redirect URI `https://shop.masscom.co.in/api/shop-drive-callback`. On Cloudflare Pages Production add `SHOP_DRIVE_CLIENT_ID`, `SHOP_DRIVE_CLIENT_SECRET` and `SHOP_DRIVE_TOKEN_KEY`. Store the client secret and a durable random encryption key of at least 32 characters as secrets. Redeploy, then open the backup tab and connect Google Drive. Shop keeps its backups in the Google Drive application data folder.
+To enable Google Drive on Masscom Rent, enable Drive API in its separate Google Cloud project and create a Web OAuth client with redirect URI `https://rent.masscom.co.in/api/shop-drive-callback`. On Cloudflare Pages Production add `RENT_DRIVE_CLIENT_ID` and encrypted `RENT_DRIVE_CLIENT_SECRET`. Retain the existing durable encrypted `SHOP_DRIVE_TOKEN_KEY` (at least 32 characters). Keep legacy `SHOP_DRIVE_CLIENT_ID` and `SHOP_DRIVE_CLIENT_SECRET` for the old `https://shop.masscom.co.in/api/shop-drive-callback` during migration. Each origin has separate OAuth state and token storage; old Drive backups remain in the old OAuth project's application data folder. After deployment, connect the new Google account from Rent settings and save a fresh full backup. Do not remove the old OAuth project or domain until all integration tests are complete.
 
 ## Online access
 
