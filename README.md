@@ -37,3 +37,7 @@ Shop requires an internet connection. The website and the Android launcher use t
 Submit `whatsapp/rent_receipt_hi.json` as a Hindi Utility template in the same WhatsApp Business Account used for Shop rent reminders. The app defaults to `rent_receipt_hi`. Set `WHATSAPP_RECEIPT_TEMPLATE_NAME` only if the approved Hindi template uses a different name with the same seven parameters and order. The existing WhatsApp sender settings are reused.
 
 After rent is saved, the app opens a confirmation form with the tenant's saved number. Only the user's **पुष्टि करके भेजें** action submits the receipt to Meta. The payment is already recorded independently of delivery. WhatsApp uses the receipt details in the template. The app also provides an A5 landscape print preview.
+
+### Rent domain webhook migration
+
+After updating `WHATSAPP_WEBHOOK_VERIFY_TOKEN` in Cloudflare Production, deploy the current main branch before verifying the Meta callback at `https://rent.masscom.co.in/api/whatsapp-webhook`. Keep the same signature-checking app secret and message subscription; retain the old domain while delivery and callback migration are being tested. Cashfree remains in Sandbox until production activation is separately approved.
