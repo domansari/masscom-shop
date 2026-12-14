@@ -873,6 +873,23 @@ function shopBackupDialog(title,description,file,action,label) {
   modal.querySelector('form').onsubmit=event=>submit(event,action);
   modal.showModal();
 }
+function nightlyBackupControl(host,apiCall,connected){
+  const section=document.createElement("section");section.className="nightly-backup-control";section.style.marginTop="12px";
+  const heading=document.createElement("h3");heading.textContent="स्वचालित दैनिक बैकअप";
+  const detail=document.createElement("p");detail.textContent="रोज रात 2:00 बजे (IST) · केवल पिछला स्वचालित बैकअप बदलेगा।";
+  const status=document.createElement("p");status.setAttribute("role","status");status.textContent="बैकअप की स्थिति जाँची जा रही है…";
+  const toggle=document.createElement("button");toggle.type="button";toggle.disabled=true;
+  section.append(heading,detail,status,toggle);host.append(section);
+  const date=v=>v?new Intl.DateTimeFormat("hi-IN",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Kolkata"}).format(new Date(v)):"अभी नहीं";
+  const show=r=>{
+    status.textContent=(r.enabled?"सेटिंग में चालू":"बंद")+" · अंतिम सफल बैकअप: "+date(r.last_success_at)+(r.last_error?" · त्रुटि: "+r.last_error:r.enabled&&!r.last_attempt_at?" · अभी निर्धारित बैकअप नहीं चला।":"");
+    toggle.textContent=r.enabled?"स्वचालित बैकअप बंद करें":"स्वचालित बैकअप चालू करें";
+    toggle.disabled=!r.enabled&&!connected;
+    toggle.onclick=async()=>{toggle.disabled=true;try{show(await apiCall({enabled:!r.enabled}));}catch(e){status.textContent=e.message;toggle.disabled=false;}};
+  };
+  apiCall().then(show).catch(e=>{status.textContent=e.message;});
+}
+
 async function bindShopBackup() {
   const panel=document.querySelector('.shop-backup-panel');
   const status=panel.querySelector('#shop-backup-status');
@@ -944,6 +961,7 @@ async function bindShopBackup() {
     drive.innerHTML=connected?
       '<button type="button" id="shop-drive-save">Drive पर बैकअप</button> <button type="button" id="shop-drive-list">Drive से रिस्टोर</button> <button type="button" id="shop-drive-connect">दोबारा कनेक्ट करें</button><div id="shop-drive-files"></div>':
       '<button type="button" id="shop-drive-connect">Google Drive कनेक्ट करें</button>';
+    if(location.origin==="https://rent.masscom.co.in")nightlyBackupControl(drive,value=>value===undefined?api("shop-backup?action=nightly"):api("shop-backup?action=nightly",value),connected);
     run('#shop-drive-connect',()=>shopBackupDialog('Google Drive कनेक्ट करें','Shop के बैकअप आपके Google Drive में सेव होंगे।',false,
       async ({password})=>{const result=await api('shop-backup?action=connect',{password});location.assign(result.authorize);},'कनेक्ट करें'));
     run('#shop-drive-save',async ()=>{

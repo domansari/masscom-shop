@@ -1,0 +1,13 @@
+name = "masscom-rent-nightly-backup"
+main = "nightly-backup-worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+[triggers]
+crons = ["30 20 * * *"]
+[vars]
+AUTO_BACKUP_ENABLED = "false"
+[[d1_databases]]
+binding = "SHOP_DB"
+database_name = "REPLACE_WITH_VERIFIED_PRODUCTION_DATABASE_NAME"
+database_id = "REPLACE_WITH_VERIFIED_PRODUCTION_DATABASE_ID"
