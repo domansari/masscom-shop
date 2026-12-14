@@ -1,5 +1,6 @@
 import {recovery} from '../../lib/recovery.js';
-import {sandboxRoute,sandboxWebhook} from '../../lib/cashfree-sandbox.js';
+import {sandboxWebhook} from '../../lib/cashfree-sandbox.js';
+import {payuRoute,payuCheckout,payuWebhook} from '../../lib/payu-rent.js';
 import {ensureBackupTables,ensureReceiptArtwork,ensureReceiptEditColumns,ensureDepositReceiptColumns,depositCancellationSql,shopBackupRoute,shopDriveCallback} from '../../lib/shop-backup.js';
 const sessionCookie = 'shop_session';
 const day = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata'}).format(new Date());
@@ -413,6 +414,9 @@ export async function onRequest({request,env}) {
   const route = url.pathname.slice(5);
   const method = request.method;
   const db = env.SHOP_DB;
+  if (route==='payu-webhook') return payuWebhook(db,env,request);
+  if (route==='payu-return') return payuWebhook(db,env,request,true);
+  if (route==='payu-checkout') return payuCheckout(db,env,request);
   if (route==='cashfree-sandbox-webhook') return sandboxWebhook(db,env,request);
   if (route==='whatsapp-webhook') {
     if (method==='GET') {
@@ -576,7 +580,8 @@ export async function onRequest({request,env}) {
     if (!id || !await db.prepare('SELECT id FROM sessions WHERE id=? AND expires>?').bind(id,Date.now()).first()) {
       return send({error:'कृपया लॉगिन करें।'},401);
     }
-    if (route==='cashfree-sandbox') return sandboxRoute(db,env,request,data);
+    if (route==='payu') return payuRoute(db,env,request,data);
+    if (route==='cashfree-sandbox') return send({error:'Cashfree is retired; use PayU.'},410);
     if (['ledger','save-deposit-receipt','send-deposit-receipt','edit-allocation','edit-deposit','leases'].includes(route)) await ensureDepositReceiptColumns(db);
     if (['ledger','edit-deposit','return-deposit','delete-former-tenant'].includes(route)) await db.prepare(depositCancellationSql).run();
     if (method==='POST' && route==='save-deposit-receipt') {
