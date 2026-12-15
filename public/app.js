@@ -335,14 +335,22 @@ let bazaarRange;
 let bazaarSummary;
 let bazaarSummaryRequest=0;
 let bazaarLoading=false;
+let bazaarLoadRequest=0;
+let lastRenderedRoute;
 let bazaarError='';
 const bazaarWeekday=new Intl.DateTimeFormat('hi-IN',{weekday:'short',timeZone:'UTC'});
 const bazaarAmount=new Intl.NumberFormat('hi-IN',{maximumFractionDigits:2});
 const bazaarDateLabel=date=>date.slice(8)+'/'+date.slice(5,7)+'/'+date.slice(0,4);
 const shiftBazaarDate=(date,days)=>new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);
 function defaultBazaarRange() {
-  const from=ledger.today.slice(0,8)+'01';
-  return {from,to:shiftBazaarDate(from,9)};
+  const today=ledger.today;
+  const day=Number(today.slice(8));
+  const first=Math.floor((day-1)/10)*10+1;
+  const from=today.slice(0,8)+String(first).padStart(2,'0');
+  const nextMonth=new Date(Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7)),1)).toISOString().slice(0,10);
+  const last=shiftBazaarDate(nextMonth,-1);
+  const end=shiftBazaarDate(from,9);
+  return {from,to:end<last?end:last};
 }
 function bazaarDates({from,to}) {
   return Array.from({length:Math.round((Date.parse(to)-Date.parse(from))/86400000)+1},(_,i)=>shiftBazaarDate(from,i));
@@ -534,6 +542,7 @@ function bindBazaarReport() {
   void update();
 }
 async function loadBazaarRows(range=bazaarRange??defaultBazaarRange()) {
+  const request=++bazaarLoadRequest;
   bazaarRange=range;
   bazaarSummary=undefined;
   bazaarSummaryRequest++;
@@ -541,15 +550,19 @@ async function loadBazaarRows(range=bazaarRange??defaultBazaarRange()) {
   bazaarError='';
   try {
     const {rows,entries,summary}=await api('bazaar-register?'+new URLSearchParams(range));
+    if(request!==bazaarLoadRequest)return;
     bazaarSummary=summary;
     const amounts=new Map(entries.map(entry=>[entry.row_id+':'+entry.entry_date,entry.paise]));
     bazaarRows=rows.map(row=>({...row,amounts}));
   } catch (error) {
+    if(request!==bazaarLoadRequest)return;
     bazaarRows=undefined;
     bazaarError=error.message;
   } finally {
-    bazaarLoading=false;
-    if (ledger && location.hash==='#markets') render();
+    if(request===bazaarLoadRequest){
+      bazaarLoading=false;
+      if (ledger && location.hash==='#markets') render();
+    }
   }
 }
 function bazaarRegisterPanel() {
@@ -1021,6 +1034,16 @@ function render(error = '') {
   }
   const requestedRoute = location.hash.slice(1);
   const route = requestedRoute==='cashfree-test'?'online-payments':requestedRoute;
+  if(route==='markets' && lastRenderedRoute!=='markets') {
+    ++bazaarLoadRequest;
+    ++bazaarSummaryRequest;
+    bazaarRows=undefined;
+    bazaarRange=defaultBazaarRange();
+    bazaarSummary=undefined;
+    bazaarLoading=false;
+    bazaarError='';
+  }
+  lastRenderedRoute=route;
   const activeNav = ['markets','bazaar-summary','shop-backup'].includes(route) ? marketNav : rentNav;
   for (const tab of [rentNav, marketNav]) {
     if (tab===activeNav) tab.setAttribute('aria-current','location');
@@ -2558,6 +2581,9 @@ logout.onclick=async ()=>{
   catch (error) { if(error.status!==401){window.alert((error instanceof TypeError ? 'इंटरनेट कनेक्शन जाँचकर फिर कोशिश करें।' : error.message));return;} }
   finally {logout.disabled=false;}
   ledger=null;
+  lastRenderedRoute=undefined;
+  ++bazaarLoadRequest;
+  bazaarLoading=false;
   bazaarRows=undefined;
   bazaarRange=undefined;
   bazaarSummary=undefined;
