@@ -1,22 +1,36 @@
-const el=id=>document.getElementById(id);
-const amount=()=>el('tenant').selectedIndex===0?'₹2,500':'₹3,000';
+const get=id=>document.getElementById(id);
+const form=get('quote');
+const money=n=>'₹'+n.toLocaleString('en-IN');
 function view(id){
-  for(const name of ['dues','confirm','receipt'])el(name).hidden=name!==id;
-  el('due').textContent=amount();
+  for(const name of ['choose','confirm','receipt'])get(name).hidden=name!==id;
   window.scrollTo(0,0);
 }
-el('tenant').onchange=()=>view('dues');
-el('review').onclick=()=>{
-  for(const box of document.querySelectorAll('.summary')){
-    const tenant=document.createElement('p'),value=document.createElement('strong');
-    tenant.textContent=el('tenant').value+' · Sample Market · December 2026';
-    value.textContent=amount();
-    box.replaceChildren(tenant,value);
+function calculate(){
+  const device=form.querySelector('input:checked');
+  const units=get('units').valueAsNumber, months=get('months').valueAsNumber;
+  if(!form.matches(':valid')){
+    get('math').textContent='Enter 1–99 units and 1–36 months for this demo.';
+    get('total').textContent='';
+    return;
   }
-  view('confirm');
-};
-el('simulate').onclick=()=>view('receipt');
-el('print').onclick=()=>window.print();
-el('back').onclick=el('reset').onclick=()=>view('dues');
-window.addEventListener('pageshow',e=>{if(e.persisted)location.replace('/cashfree-review')});
-view('dues');
+  const rate=Number(device.dataset.rate);
+  const detail=device.value+' rental · '+money(rate)+' × '+units+' unit'+(units===1?'':'s')+' × '+months+' month'+(months===1?'':'s');
+  const total=money(rate*units*months);
+  get('math').textContent=detail;
+  get('total').textContent=total;
+  for(const box of document.querySelectorAll('.summary')){
+    const line=document.createElement('p'),value=document.createElement('strong');
+    line.textContent=detail;
+    value.textContent=total;
+    box.replaceChildren(line,value);
+  }
+  return true;
+}
+form.oninput=calculate;
+form.onsubmit=e=>{e.preventDefault();if(calculate())view('confirm')};
+get('simulate').onclick=()=>view('receipt');
+get('print').onclick=()=>window.print();
+get('back').onclick=e=>{e.preventDefault();view('choose')};
+get('reset').onclick=e=>{e.preventDefault();form.reset();calculate();view('choose')};
+window.addEventListener('pageshow',e=>{if(e.persisted)location.replace('/cashfree-review');else calculate()});
+calculate();

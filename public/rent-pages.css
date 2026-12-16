@@ -1,1 +1,12 @@
 *{box-sizing:border-box}body{margin:0;background:linear-gradient(150deg,#101528,#162847);min-height:100vh;color:#eff6ff;font:16px/1.55 system-ui,sans-serif;padding:24px 16px}main,header,footer{max-width:530px;margin:auto}header{display:flex;align-items:center;gap:14px;font-size:22px;font-weight:700;margin-bottom:22px}small,span{display:block;font-size:14px;color:#b9cbe3;font-weight:500}main{border:1px solid #405474;background:#162139;padding:clamp(20px,5vw,36px);border-radius:20px;box-shadow:0 16px 48px #0003}h1{font-size:26px;line-height:1.3;margin:0 0 20px}h1 span{margin-top:6px}p,footer,dt{color:#c4d4ea}footer{text-align:center;font-size:13px;margin-top:22px;line-height:2}a{color:#8ee7ff;text-underline-offset:4px}input,select,button,.action{font:inherit;display:block;width:100%;border:1px solid #536886;border-radius:10px;padding:11px 14px;background:#10192f;color:white;margin:6px 0 16px}button,.action{cursor:pointer;font-weight:700;color:#102039;background:#75dfd7;text-align:center;text-decoration:none;border:0;margin-top:22px}button:hover,.action:hover{background:#a6f5ee}label,dd{font-weight:600}dt{font-size:14px}dd{margin:2px 0 14px;overflow-wrap:anywhere}dl{border-block:1px solid #405474;padding-top:16px}strong{color:#91f2df;font-size:24px}aside{color:#ffde9d;margin-bottom:16px;font-size:14px}nav{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px}nav a{font-size:14px}nav small{letter-spacing:1px;color:#91f2df} [role=alert]{color:#ffbcb2}[hidden]{display:none!important}@media print{body,main,dt,p,strong,aside,footer{background:white;color:black;box-shadow:none}nav,button,footer a{display:none}}
+fieldset{margin:0 0 16px;border:0;padding:0;min-width:0}legend{margin-bottom:8px;padding:0}
+.pcs,.options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pcs label{cursor:pointer;position:relative}
+.pcs div{padding:14px 10px;border:1px solid #536886;border-radius:14px;background:#10192f}
+.pcs input{position:absolute;right:12px;top:12px;width:18px;height:18px;margin:0;accent-color:#75dfd7}
+.pcs input:checked+div{border-color:#75dfd7;background:#143538;box-shadow:inset 0 0 0 1px #75dfd7}
+.pcs input:focus-visible+div{outline:3px solid white}
+.pcs svg{color:#8ee7ff;display:block;margin:0 0 12px;width:min(48px,60%)}
+.pcs b{display:block}.pcs small{font-weight:400;font-size:13px}
+#total{font-size:30px}aside{padding:12px;background:#372e27;border-radius:10px}
+@media print{#reset,header{display:none}aside{background:white}}
