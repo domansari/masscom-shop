@@ -6,7 +6,7 @@ const digest="b11aae85c129eea250c5efbc639425c37daa5866c8ab5ecebf1162dabd611feb";
 function render(body,status=200){
   return new Response(page.replace("CONTENT",body),{status,headers:{
     "Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store",
-    "X-Robots-Tag":"noindex, nofollow","Referrer-Policy":"no-referrer",
+    "X-Robots-Tag":"noindex, nofollow","Referrer-Policy":"same-origin",
     "Content-Security-Policy":"default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
   }});
 }
@@ -14,7 +14,7 @@ export async function onRequest({request}){
   if(Date.now()>=Date.parse("2027-01-16T00:00:00+05:30"))return render("<h1>Review access expired</h1>",410);
   if(request.method==="GET"||request.method==="HEAD")return render(login);
   if(request.method!=="POST")return render(login,405);
-  if(request.headers.get("Origin")!==new URL(request.url).origin)return render(login,403);
+  if(request.headers.get("Origin")!==new URL(request.url).origin)return render('<p role="alert">Please open the test link directly and sign in again.</p>'+login,403);
   if(!request.headers.get("Content-Type")?.startsWith("application/x-www-form-urlencoded")||Number(request.headers.get("Content-Length"))>1024)return render(login,400);
   const data=new URLSearchParams(await request.text());
   const bytes=new TextEncoder().encode(data.get("password")||"");
