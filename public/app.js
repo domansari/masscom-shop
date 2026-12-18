@@ -1121,7 +1121,7 @@ function render(error = '') {
       '<section class="cf-info"><h3>भुगतान लिंक</h3><div id="payu-test-controls" hidden><button id="payu-test-one">₹1 टेस्ट</button> <button id="payu-test-ten">₹10 टेस्ट</button></div>'+
       '<label>किरायेदार<select id="payu-target"><option value="">चुनें</option>'+due.map(row=>'<option value="'+escape((row.id?'tenant/':'lease/')+(row.id||row.leaseId))+'" data-amount="'+row.total+'">'+escape(row.name)+' — '+money(row.total)+'</option>').join('')+'</select></label>'+
       '<button id="payu-create">बकाये का भुगतान लिंक / QR बनाएँ</button><p>QR स्कैन करने से PayU checkout खुलेगा।</p><p id="payu-status" role="status"></p><div id="payu-link"></div></section>'+
-      '<section><h3>भुगतान रिपोर्ट</h3><button id="payu-refresh">रिफ्रेश</button> <button id="payu-export">CSV डाउनलोड</button><div id="payu-report" class="cf-table"></div></section></div>';
+      '<section><h3>भुगतान रिपोर्ट</h3><button id="payu-refresh">रिफ्रेश</button> <button id="payu-export">CSV डाउनलोड</button> <button id="payu-pdf-check">PDF सेवा जाँचें</button><div id="payu-report" class="cf-table"></div></section></div>';
   } else if (route.startsWith('deposit-return/')) {
     const id=route.slice('deposit-return/'.length);
     const l=lease(id);
@@ -1434,7 +1434,20 @@ function render(error = '') {
   root.innerHTML = pageHeader+(isMarketPage ? body : '<section class="panel">'+body+'</section>');
   if(route==='online-payments'){
     const $=id=>root.querySelector('#'+id),status=$('payu-status'),report=$('payu-report'),panel=$('payu-link');
-    let rows=[],busy=false,mode='test',configured=false,cursor=0;
+    let rows=[],busy=false,mode='test',configured=false,cursor=0,whatsappConfigured=false,whatsappEnabled=false;
+    const paidSeen=new Set(ledger.payments.map(p=>p.receipt_group||p.id));
+    const notificationLabels={PENDING:'भेजना बाकी',PREPARING:'PDF तैयार हो रही है',SENDING:'भेज रहे हैं',RETRY:'फिर जाँचें',FAILED:'असफल',UNKNOWN:'Meta पुष्टि बाकी — मैनुअल जाँच',ACCEPTED:'Meta ने स्वीकार किया',sent:'भेजा गया',delivered:'डिलीवर',read:'पढ़ा गया',failed:'डिलीवरी विफल'};
+    const roleLabels={TENANT:'किरायेदार',PAYER:'भुगतानकर्ता',BOTH:'दोनों (एक नंबर)'};
+    const waSummary=row=>row.mode!=='live'||row.status!=='PAID'?'—':!row.whatsapp?.length?(whatsappConfigured?'पुराना भुगतान / नंबर दर्ज नहीं':'सेटअप बाकी'):row.whatsapp.map(n=>escape(roleLabels[n.role]||n.role)+' '+escape(n.phone)+' · '+escape(notificationLabels[n.status]||n.status)+(n.error?' ('+escape(n.error)+')':'')).join('<br>');
+    const refreshLedger=async records=>{
+      const unseen=records.filter(r=>r.mode==='live'&&r.status==='PAID'&&!paidSeen.has(r.receipt_id));
+      if(!unseen.length)return;
+      const fresh=await api('ledger');if(!report.isConnected)return;
+      ledger=fresh;for(const row of unseen)paidSeen.add(row.receipt_id);
+      const target=$('payu-target'),previous=target.value;
+      target.innerHTML='<option value="">चुनें</option>'+tenantOutstandingData(ledger.today.slice(0,7)).map(row=>'<option value="'+escape((row.id?'tenant/':'lease/')+(row.id||row.leaseId))+'" data-amount="'+row.total+'">'+escape(row.name)+' — '+money(row.total)+'</option>').join('');
+      if([...target.options].some(option=>option.value===previous))target.value=previous;
+    };
     const safeLink=value=>{try{const u=new URL(value,location.origin);return u.origin===location.origin&&u.pathname==='/api/payu-checkout'&&/^MR[a-f0-9]{22}$/.test(u.searchParams.get('id')||'')?u.href:'';}catch{return '';}};
     const snapshot=row=>{try{return JSON.parse(row.snapshot||'null');}catch{return null;}};
     const showLink=row=>{
@@ -1445,21 +1458,22 @@ function render(error = '') {
       $('payu-qr-download').onclick=()=>{const canvas=$('payu-qr').querySelector('canvas');if(!canvas)return;const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download='payu-'+row.id+'.png';a.click();};
     };
     const render=()=>{
-      $('payu-mode').textContent=mode.toUpperCase();$('payu-notice').textContent=!configured?'PayU keys अभी कॉन्फ़िगर नहीं हैं।':mode==='test'?'परीक्षण मोड — वास्तविक किराया या बैंक भुगतान नहीं।':'लाइव मोड — केवल सत्यापित UPI भुगतान पर रसीद बनेगी।';
+      $('payu-mode').textContent=mode.toUpperCase();$('payu-notice').textContent=!configured?'PayU keys अभी कॉन्फ़िगर नहीं हैं।':mode==='test'?'परीक्षण मोड — वास्तविक किराया या बैंक भुगतान नहीं।':'लाइव मोड — केवल सत्यापित UPI भुगतान पर रसीद बनेगी। '+(whatsappConfigured?'WhatsApp रसीद ऑटोमेटिक है।':whatsappEnabled?'WhatsApp सेटअप अधूरा है।':'WhatsApp ऑटोमेटिक भेजना अभी बंद है।');
       $('payu-test-controls').hidden=mode!=='test';$('payu-create').disabled=!configured;
       $('payu-metrics').innerHTML=['ACTIVE','PAID','PENDING','REVIEW','FAILED'].map(k=>{const subset=rows.filter(r=>r.status===k&&r.mode===mode);return '<article class="cf-stat"><small>'+k+'</small><strong>'+money(subset.reduce((n,r)=>n+r.amount,0))+'</strong><span>'+subset.length+' भुगतान</span></article>';}).join('');
-      report.innerHTML=table(['संदर्भ / तारीख','किरायेदार','मोड','राशि','स्थिति','कार्य'],rows.map(r=>[escape(r.id)+'<br>'+escape(r.created_at.slice(0,10)),escape(snapshot(r)?.name||'—'),escape(r.mode),money(r.amount),escape(r.status),'<button data-payu-status="'+escape(r.id)+'">स्थिति जाँचें</button> '+(['ACTIVE','FAILED'].includes(r.status)&&Date.parse(r.expires_at)>Date.now()?'<button data-payu-link="'+escape(r.id)+'">लिंक / QR</button> ':'')+(r.status==='PAID'&&r.mode==='live'?'<a href="#receipts" class="button">रसीदें / WhatsApp</a>':'')+(r.status==='REVIEW'?' <strong>मैनुअल मिलान आवश्यक</strong>':'')]));
+      report.innerHTML=table(['संदर्भ / तारीख','किरायेदार','मोड','राशि','स्थिति','WhatsApp रसीद','कार्य'],rows.map(r=>[escape(r.id)+'<br>'+escape(r.created_at.slice(0,10)),escape(snapshot(r)?.name||'—'),escape(r.mode),money(r.amount),escape(r.status),waSummary(r),'<button data-payu-status="'+escape(r.id)+'">स्थिति जाँचें</button> '+(['ACTIVE','FAILED'].includes(r.status)&&Date.parse(r.expires_at)>Date.now()?'<button data-payu-link="'+escape(r.id)+'">लिंक / QR</button> ':'')+(r.status==='PAID'&&r.mode==='live'?'<a href="#receipts" class="button">रसीदें / WhatsApp</a>':'')+(r.status==='REVIEW'?' <strong>मैनुअल मिलान आवश्यक</strong>':'')]));
       report.querySelectorAll('[data-payu-status]').forEach(b=>b.onclick=()=>run({action:'status',id:b.dataset.payuStatus}));
       report.querySelectorAll('[data-payu-link]').forEach(b=>b.onclick=()=>showLink(rows.find(r=>r.id===b.dataset.payuLink)));
     };
-    const refresh=async()=>{const x=await api('payu');if(!report.isConnected)return;rows=x.orders;mode=x.mode;configured=x.configured;render();};
+    const refresh=async()=>{const x=await api('payu');if(!report.isConnected)return;rows=x.orders;mode=x.mode;configured=x.configured;whatsappConfigured=x.whatsapp_configured;whatsappEnabled=x.whatsapp_enabled;await refreshLedger(rows);if(report.isConnected)render();};
     const run=async data=>{if(busy)return;busy=true;status.textContent='PayU से संपर्क…';try{const r=await api('payu',data);if(!report.isConnected)return;await refresh();status.textContent='स्थिति: '+r.status;if(r.url)showLink(r);}catch(e){status.textContent=e.message;}finally{busy=false;}};
     $('payu-test-one').onclick=()=>run({action:'create',amount:100});$('payu-test-ten').onclick=()=>run({action:'create',amount:1000});
     $('payu-create').onclick=()=>{const opt=$('payu-target').selectedOptions[0];if(!opt?.value){status.textContent='किरायेदार चुनें।';return;}const [kind,id]=opt.value.split('/');run({action:'create-rent',kind,id,as_of:ledger.today.slice(0,7),expected_amount:Number(opt.dataset.amount)});};
     $('payu-refresh').onclick=()=>refresh().catch(e=>status.textContent=e.message);
+    $('payu-pdf-check').onclick=async()=>{if(busy)return;busy=true;status.textContent='PDF सेवा जाँची जा रही है…';try{const x=await api('payu',{action:'whatsapp-pdf-check'});status.textContent=x.ok?'PDF सेवा सफल — कोई भुगतान या संदेश नहीं भेजा गया।':'PDF सेवा: '+(x.error||'असफल');}catch(e){status.textContent=e.message;}finally{busy=false;}};
     $('payu-export').onclick=()=>{const cell=v=>{let t=String(v??'');if(/^[=+@\-\t\r\n]/.test(t))t="'"+t;return '"'+t.replaceAll('"','""')+'"';};const csv=[['ID','Mode','Date','Tenant','INR','Status','PayU ID'],...rows.map(r=>[r.id,r.mode,r.created_at,snapshot(r)?.name,r.amount/100,r.status,r.payu_id])].map(row=>row.map(cell).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='payu-report.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
     refresh().catch(e=>status.textContent=e.message);
-    const timer=setInterval(async()=>{if(!report.isConnected){clearInterval(timer);return;}if(busy||document.hidden)return;const pending=rows.filter(r=>['ACTIVE','PENDING','VERIFY_PENDING','FAILED'].includes(r.status)&&Date.parse(r.expires_at)>Date.now());if(pending.length)await run({action:'status',id:pending[cursor++%pending.length].id});},20000);
+    const timer=setInterval(async()=>{if(!report.isConnected){clearInterval(timer);return;}if(busy||document.hidden)return;const pending=rows.filter(r=>['ACTIVE','PENDING','VERIFY_PENDING','FAILED'].includes(r.status)&&Date.parse(r.expires_at)>Date.now());if(pending.length){await run({action:'status',id:pending[cursor++%pending.length].id});return;}if(rows.some(r=>r.mode==='live'&&r.status==='PAID'&&Date.now()-Date.parse(r.paid_at)<86400000&&r.whatsapp?.some(n=>['PENDING','PREPARING','SENDING','RETRY','ACCEPTED','sent'].includes(n.status))))await refresh().catch(()=>{});},20000);
   }
   if (route==='markets') bindBazaarRegister();
   document.querySelector('#deposit-return-auth')?.addEventListener('submit',event=>submit(event,async ({password})=>{

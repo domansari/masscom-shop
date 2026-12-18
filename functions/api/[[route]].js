@@ -409,13 +409,15 @@ async function ensureWhatsAppDelivery(db) {
     message_id TEXT PRIMARY KEY, status TEXT NOT NULL, rank INTEGER NOT NULL, error_code TEXT
   )`).run();
 }
-export async function onRequest({request,env}) {
+export async function onRequest(context) {
+  const {request,env}=context;
+  const waitUntil=promise=>context.waitUntil(promise);
   const url = new URL(request.url);
   const route = url.pathname.slice(5);
   const method = request.method;
   const db = env.SHOP_DB;
-  if (route==='payu-webhook') return payuWebhook(db,env,request);
-  if (route==='payu-return') return payuWebhook(db,env,request,true);
+  if (route==='payu-webhook') return payuWebhook(db,env,request,false,waitUntil);
+  if (route==='payu-return') return payuWebhook(db,env,request,true,waitUntil);
   if (route==='payu-checkout') return payuCheckout(db,env,request);
   if (route==='cashfree-sandbox-webhook') return sandboxWebhook(db,env,request);
   if (route==='whatsapp-webhook') {
@@ -580,7 +582,7 @@ export async function onRequest({request,env}) {
     if (!id || !await db.prepare('SELECT id FROM sessions WHERE id=? AND expires>?').bind(id,Date.now()).first()) {
       return send({error:'कृपया लॉगिन करें।'},401);
     }
-    if (route==='payu') return payuRoute(db,env,request,data);
+    if (route==='payu') return await payuRoute(db,env,request,data,waitUntil);
     if (route==='cashfree-sandbox') return send({error:'Cashfree is retired; use PayU.'},410);
     if (['ledger','save-deposit-receipt','send-deposit-receipt','edit-allocation','edit-deposit','leases'].includes(route)) await ensureDepositReceiptColumns(db);
     if (['ledger','edit-deposit','return-deposit','delete-former-tenant'].includes(route)) await db.prepare(depositCancellationSql).run();
