@@ -31,3 +31,27 @@ Run tests using Node 24: node tests/payu-rent.mjs
 On live checkout the payer's supplied mobile and the tenant's registered mobile are saved to the order. The payer is informed of the intended receipt recipients. After independent PayU verification and successful insertion of the rent receipt, an idempotent outbox sends the server-rendered A5 PDF once to each distinct number. Test orders, REVIEW orders and legacy orders without saved checkout contact are never automatically sent. The original artwork is used where configured. PDF rendering uses Cloudflare Browser Run and is subject to the account's usage limits. Sending errors do not change payment status. A preparation failure can be retried by clicking Verify Status; ambiguous Meta submissions require manual review to avoid duplicate messages.
 
 The customer return page shows a pending message rather than generic 502 when verification is temporarily unavailable. Webhooks still return a retryable error on verification failure. Use the online-payment report to inspect masked recipient status and manually recheck the payment/receipt. The PDF service check is an authenticated synthetic test and does not charge a payment or send WhatsApp messages.
+
+## Rent arrears reminder with payment QR
+
+The per-tenant **WhatsApp + भुगतान QR** button on the defaulters tab uses the selected as-of month. Only live PayU and the stored tenant/lease phone are eligible. A new server-side ledger snapshot is matched against the displayed amount and phone before sending. The payment link is valid for 7 days, and checkout checks the snapshot again. This is a QR for the hosted checkout link, not a direct UPI QR.
+
+Create a Hindi **UTILITY** WhatsApp template on the Masscom WABA:
+- Name: `rent_payment_qr_hi` (override with `PAYU_QR_REMINDER_TEMPLATE_NAME` if needed)
+- Language: Hindi (`hi`); image header
+- Body, positional parameters:
+
+```
+प्रिय {{1}}, आपके किराये का बकाया विवरण:
+{{2}}
+बकाया स्थिति माह: {{3}}
+कुल बकाया: ₹{{4}}/-
+QR स्कैन करें या नीचे दिए बटन से ऑनलाइन भुगतान करें।
+भुगतान लिंक {{5}} तक मान्य है।
+भुगतान की पुष्टि के बाद रसीद WhatsApp पर भेजी जाएगी।
+मासकॉम इन्फोटेक सॉल्यूशंस
+```
+
+Parameters: tenant name, shop-wise rent dues summary, selected month, total amount, expiry time (IST). Use a synthetic image (not a real payment order) for review. URL button label: **ऑनलाइन भुगतान करें**, URL type dynamic, prefix `https://rent.masscom.co.in/api/payu-checkout?id=` followed by `{{1}}`; sample suffix `MR0000000000000000000000`.
+
+After the template has been approved, set Production text variable `PAYU_QR_REMINDER_ENABLED=true` and deploy. Until then the button cannot send an unapproved reminder or create a payment link. Existing plain arrears reminders and bulk reminders are unchanged. The reminder delivery uses the current Meta webhook status report. A response timeout is considered uncertain and not automatically retried; check delivery before deliberately initiating another request. The QR contains only the checkout URL, generated as PNG without any outside QR service.

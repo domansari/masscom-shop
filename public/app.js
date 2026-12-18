@@ -1246,7 +1246,8 @@ function render(error = '') {
       row.shops.map(item=>escape(item.market)+' — दुकान '+escape(item.shop)+' ('+money(item.amount)+')').join('<br>'),
       money(row.total),
       action(row.id?'tenant-payment':'payment',row.id || row.leaseId,'किराया जमा करें','pay')+
-      ' <button type="button" class="action-message" data-action="send-rent-reminder" data-id="'+escape(row.id||row.leaseId)+'" data-kind="'+(row.id?'tenant':'lease')+'">WhatsApp भेजें</button>'
+      ' <button type="button" class="action-message" data-action="send-rent-reminder" data-id="'+escape(row.id||row.leaseId)+'" data-kind="'+(row.id?'tenant':'lease')+'">WhatsApp भेजें</button>'+
+      ' <button type="button" class="action-message" data-action="send-rent-reminder-qr" data-id="'+escape(row.id||row.leaseId)+'" data-kind="'+(row.id?'tenant':'lease')+'">WhatsApp + भुगतान QR</button>'
     ]));
     const defaultersContent = toolbar('बकायेदार',dueMonthPicker+action('print-defaulters','','A4 PDF प्रिंट / डाउनलोड करें','print')+' '+
       (tenantDueRows.length?action('send-all-rent-reminders','','सभी को WhatsApp भेजें','message')+' ':'')+
@@ -1630,6 +1631,11 @@ root.addEventListener('click',async event=>{
   if (name==='show-rent-reminder-report') {
     if (latestReminderReport) showReminderReport(latestReminderReport);
     else showWhatsAppResponse('WhatsApp रिपोर्ट','इस सत्र में अभी कोई बकाया संदेश नहीं भेजा गया है।');
+    return;
+  }
+  if (name==='send-rent-reminder-qr') {
+    const row=tenantDueRows.find(item=>(button.dataset.kind==='tenant'?item.id:item.leaseId)===id);
+    if(row)openRentQrReminder(row,tenantDueMonth);
     return;
   }
   if (name==='send-rent-reminder' || name==='send-all-rent-reminders') {
@@ -2167,6 +2173,33 @@ function showReminderReport(report) {
     refreshReminderReport(report).finally(()=>setTimeout(poll,5000));
   };
   setTimeout(poll,5000);
+}
+function openRentQrReminder(row,asOf) {
+  const phone=String(row.phone||'').replace(/\D/g,'').slice(-10);
+  if(!/^[1-9]\d{9}$/.test(phone)){showWhatsAppResponse('भुगतान QR','किरायेदार का सही मोबाइल नंबर दर्ज करें।');return;}
+  const requestId=crypto.randomUUID();
+  const shopList=row.shops.map(item=>escape(item.market)+' — दुकान '+escape(item.shop)+' ('+money(item.amount)+')').join('<br>');
+  modal.innerHTML='<h2>बकाया और भुगतान QR भेजें</h2><p>किरायेदार: <strong>'+escape(row.name)+'</strong><br>WhatsApp: +91 '+escape(formatMobile(phone))+'<br>'+shopList+'<br>'+escape(showMonth(asOf))+' तक कुल बकाया: <strong>'+money(row.total)+'</strong></p>'+
+    '<p>QR और ऑनलाइन भुगतान बटन भेजे जाएँगे। लिंक 7 दिनों तक मान्य रहेगा; बकाया बदलने पर नया लिंक आवश्यक होगा।</p>'+
+    '<p class="error" data-qr-error role="alert"></p><div class="toolbar"><button type="button" data-qr-send class="primary">WhatsApp पर भेजें</button><button type="button" data-qr-cancel>बंद करें</button></div>';
+  const sendButton=modal.querySelector('[data-qr-send]'),error=modal.querySelector('[data-qr-error]');
+  const close=modal.querySelector('[data-qr-cancel]');
+  close.onclick=()=>modal.close();
+  sendButton.onclick=async()=>{
+    if(sendButton.disabled)return;
+    sendButton.disabled=true;close.disabled=true;error.textContent='भुगतान QR तैयार कर WhatsApp भेजा जा रहा है…';
+    try{
+      const result=await api('payu',{action:'send-rent-reminder-qr',kind:row.id?'tenant':'lease',id:row.id||row.leaseId,as_of:asOf,expected_amount:row.total,expected_phone:phone,request_id:requestId});
+      const report={title:'बकाया और भुगतान QR — WhatsApp रिपोर्ट',rows:[{name:row.name,messageId:result.message_id,http:result.http_status}],sending:false};
+      latestReminderReport=report;showReminderReport(report);
+    }catch(e){
+      error.textContent=e.message;
+      // A same-request retry is idempotent even if the first response was lost.
+      if(e.status!==409)sendButton.disabled=false;
+      close.disabled=false;
+    }
+  };
+  if(!modal.open)modal.showModal();
 }
 async function sendRentReminderBatch(rows,asOf) {
   if (latestReminderReport?.sending) {showReminderReport(latestReminderReport);return;}

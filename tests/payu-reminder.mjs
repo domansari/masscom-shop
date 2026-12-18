@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {inflateSync} from 'node:zlib';
+import {paymentQrPng} from '../lib/payu-payment-qr.js';
+import {REMINDER_URL_PREFIX,REMINDER_VALID_MS,reminderBody} from '../lib/payu-reminder.js';
+import {payuRoute,payuCheckout} from '../lib/payu-rent.js';
+const mem=new DatabaseSync(':memory:');
+const db={prepare(sql){let args=[];return {bind(...x){args=x;return this;},run(){const r=mem.prepare(sql).run(...args);return {meta:{changes:r.changes}};},first(){return mem.prepare(sql).get(...args)||null;},all(){return {results:mem.prepare(sql).all(...args)};}};}};
+mem.exec("CREATE TABLE tenants(id TEXT PRIMARY KEY,name TEXT,phone TEXT);CREATE TABLE markets(id TEXT PRIMARY KEY,name TEXT);CREATE TABLE shops(id TEXT PRIMARY KEY,code TEXT,market_id TEXT);CREATE TABLE leases(id TEXT PRIMARY KEY,shop_id TEXT,tenant TEXT,tenant_id TEXT,phone TEXT,rent INTEGER,opening INTEGER,start_month TEXT,end_month TEXT);CREATE TABLE payments(id TEXT PRIMARY KEY,lease_id TEXT,month TEXT,amount INTEGER,method TEXT,paid_on TEXT,transaction_id TEXT,receipt_number TEXT UNIQUE,receipt_group TEXT)");
+const month=new Date(Date.now()+19800000).toISOString().slice(0,7),tenant='11111111-1111-1111-1111-111111111111',lease='22222222-2222-2222-2222-222222222222';
+mem.prepare('INSERT INTO tenants VALUES(?,?,?)').run(tenant,'Test Tenant','9000000001');
+mem.prepare('INSERT INTO markets VALUES(?,?)').run('m','Market');
+mem.prepare('INSERT INTO shops VALUES(?,?,?)').run('s','Market-001','m');
+mem.prepare('INSERT INTO leases VALUES(?,?,?,?,?,?,?,?,?)').run(lease,'s','Test Tenant',tenant,'9000000001',10000,0,month,null);
+const env={PAYU_MODE:'test',PAYU_TEST_KEY:'test-key',PAYU_TEST_SALT:'test-salt',PAYU_LIVE_KEY:'live-key',PAYU_LIVE_SALT:'live-salt',PAYU_LIVE_ENABLED:'true',PAYU_QR_REMINDER_ENABLED:'true',WHATSAPP_ACCESS_TOKEN:'test-token-placeholder-1234567',WHATSAPP_PHONE_NUMBER_ID:'1234567890'};
+const req=new Request('https://rent.masscom.co.in/api/payu',{method:'POST'});
+const base={action:'send-rent-reminder-qr',kind:'tenant',id:tenant,expected_amount:10000,expected_phone:'9000000001',as_of:month};
+const data=()=>({...base,request_id:crypto.randomUUID()});
+let uploads=0,messages=[],failure='';
+globalThis.fetch=async(url,init)=>{
+ if(String(url).endsWith('/media')){uploads++;assert.equal(init.body.get('file').type,'image/png');const bytes=new Uint8Array(await init.body.get('file').arrayBuffer());assert.deepEqual([...bytes.slice(0,8)],[137,80,78,71,13,10,26,10]);return Response.json({id:'test-media'});}
+ if(String(url).endsWith('/messages')){const payload=JSON.parse(init.body);messages.push(payload);if(failure==='uncertain')throw Error('timeout');if(failure==='rejected')return Response.json({error:{code:132001}},{status:400});return Response.json({messages:[{id:'wamid.mock-'+messages.length}]});}
+ throw Error('External request not allowed');
+};
+const png=Buffer.from(await paymentQrPng(REMINDER_URL_PREFIX+'MR'+'a'.repeat(22)));
+assert.equal(png.readUInt32BE(16),392);assert.equal(png.readUInt32BE(20),392);
+let cursor=8;const idat=[];while(cursor<png.length){const len=png.readUInt32BE(cursor),type=png.toString('ascii',cursor+4,cursor+8);if(type==='IDAT')idat.push(png.subarray(cursor+8,cursor+8+len));cursor+=12+len;}
+const pixels=inflateSync(Buffer.concat(idat));assert.equal(pixels.length,392*393);assert.equal(pixels[1],255);assert.equal(pixels[32*393+33],0);assert.equal(pixels[32*393+1],255);
+await assert.rejects(paymentQrPng('https://other.example/test'));
+assert.equal((await payuRoute(db,env,req,data())).status,409);assert.equal(messages.length,0);
+env.PAYU_MODE='live';env.PAYU_QR_REMINDER_ENABLED='false';
+assert.equal((await payuRoute(db,env,req,data())).status,503);
+env.PAYU_QR_REMINDER_ENABLED='true';
+assert.equal((await payuRoute(db,env,req,{...data(),expected_amount:999})).status,409);
+assert.equal((await payuRoute(db,env,req,{...data(),expected_phone:'9000000002'})).status,409);
+assert.equal(uploads,0);
+const d=data(),response=await payuRoute(db,env,req,d);assert.equal(response.status,200);const result=await response.json();
+assert.equal(messages.length,1);assert.equal(uploads,1);assert.equal(messages[0].to,'919000000001');
+assert.equal(messages[0].template.name,'rent_payment_qr_hi');
+assert.equal(messages[0].template.components[0].parameters[0].image.id,'test-media');
+assert.deepEqual(messages[0].template.components[1].parameters.map(p=>p.text).slice(0,2),['Test Tenant','Market — दुकान 001: ₹100']);
+assert.equal(messages[0].template.components[1].parameters[3].text,'100');
+assert.equal(messages[0].template.components[2].parameters[0].text,result.id);
+const order=mem.prepare('SELECT * FROM payu_rent_orders WHERE id=?').get(result.id);
+assert.equal(order.mode,'live');assert.equal(order.amount,10000);assert.equal(Date.parse(order.expires_at)-Date.parse(order.created_at),REMINDER_VALID_MS);
+const repeat=await payuRoute(db,env,req,d);assert.equal(repeat.status,200);assert.equal((await repeat.json()).message_id,result.message_id);assert.equal(messages.length,1);
+failure='rejected';const rejData=data();const rej=await payuRoute(db,env,req,rejData);assert.equal(rej.status,502);assert.match((await rej.json()).error,/132001/);
+assert.equal(mem.prepare('SELECT status FROM payu_rent_orders WHERE id=(SELECT order_id FROM payu_payment_reminders WHERE request_id=?)').get(rejData.request_id).status,'CANCELLED');
+await payuRoute(db,env,req,rejData);assert.equal(messages.length,2);
+failure='uncertain';const uncertain=data();assert.equal((await payuRoute(db,env,req,uncertain)).status,409);
+assert.equal((await payuRoute(db,env,req,uncertain)).status,409);assert.equal(messages.length,3);
+mem.prepare("INSERT INTO payments(id,lease_id,month,amount) VALUES('p',?,?,10000)").run(lease,month);
+const stale=await payuCheckout(db,env,new Request(REMINDER_URL_PREFIX+result.id,{method:'POST',body:new URLSearchParams({firstname:'Test',email:'test@example.com',phone:'9000000001'})}));assert.equal(stale.status,409);
+assert.equal(mem.prepare('SELECT COUNT(*) AS n FROM payments').get().n,1);
+console.log('QR reminder tests passed: PNG, template payload, correct amount/recipient, expiry, disabled/test isolation, idempotency, rejection, uncertainty, stale-link protection.');
