@@ -87,6 +87,7 @@ assert.match(startPage.headers.get('Content-Security-Policy'),/form-action 'self
 const startHtml=await startPage.text();
 assert.doesNotMatch(startHtml,/<script/);assert.doesNotMatch(startHtml,/name="email"|type="email"/);
 assert.match(startHtml,/contact-form/);assert.match(startHtml,/मोबाइल नंबर/);assert.match(startHtml,/₹100\.00/);
+assert.doesNotMatch(startHtml,/<a\b|\/contact-us|संपर्क करें/);
 const styleNonce=startHtml.match(/<style nonce="([a-f0-9]{32})">/)[1];assert.ok(startPage.headers.get('Content-Security-Policy').includes("style-src 'nonce-"+styleNonce+"'"));
 if(process.env.PAYU_THEME_PREVIEW)writeFileSync(process.env.PAYU_THEME_PREVIEW,startHtml);
 await assertHandoff(await checkout(testOrder,'9000000002'),'https://test.payu.in/_payment');
