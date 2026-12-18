@@ -495,6 +495,12 @@ dialog:has(#receipt-edit-items){width:min(700px,calc(100% - 24px));max-height:90
 .rent-receipt-overlay strong{position:absolute;line-height:1.2;font-size:3cqw;overflow-wrap:anywhere}
 .receipt-value-number{border:1px solid currentColor;border-radius:.18em;padding:.12em .4em;display:inline-block}
 .rent-receipt-overlay .receipt-value-number{left:6.3%;top:46.3%;min-width:10%;max-width:27%;text-align:center}
+/* A long PayU receipt number must stay entirely above the tenant name. */
+.rent-receipt-overlay .receipt-number-fitted{width:27%;font-family:ui-monospace,Consolas,monospace;font-size:2.1cqw;line-height:1.15;padding:.12em .3em;font-variant-numeric:tabular-nums}
+.rent-receipt-overlay .receipt-number-compact{font-size:1.75cqw}
+.rent-receipt-overlay .receipt-number-extra-compact{font-size:1.3cqw}
+.receipt-number-fitted .receipt-number-line{display:block;white-space:nowrap;overflow-wrap:normal}
+
 .receipt-value-date{left:75.7%;top:49.5%;width:22%}
 .receipt-value-tenant{left:8.5%;top:80.1%;width:86.5%}
 .receipt-period-lines{

@@ -1,5 +1,6 @@
 import {mountRecovery} from './wa-recovery.js?v=2';
 import {readTenantWorkbook} from './tenant-import.js?v=father1';
+import {receiptNumberLayout} from './receipt-number.js';
 const formatMobile = value => (value || '').replace(/^([0-9]{5})([0-9]{5})$/,'$1-$2');
 const formatTenantId = value => (value || '').replace(/^([0-9]{4})([0-9]{4})([0-9]{4})$/,'$1-$2-$3');
 const root = document.querySelector('#app');
@@ -2071,6 +2072,8 @@ function rentReceiptMarkup(receipt) {
   const monthCount=isDeposit?'सुरक्षा राशि': 'कुल माह '+calendarMonths.length;
   const shops=[...new Set(receipt.items.map(item=>shopLabel(shop(lease(item.lease_id).shop_id))))].join(', ');
   const displayId=receipt.receipt_number||receipt.id;
+  const numberLayout=receiptNumberLayout(displayId);
+  const numberMarkup=numberLayout.fitClass?numberLayout.lines.map(part=>'<span class="receipt-number-line">'+escape(part)+'</span>').join(''):escape(displayId);
   const editedAt=Date.parse(receipt.edited_at);
   const edited=Number.isFinite(editedAt)
     ? '<p class="receipt-edited">संपादित · '+new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',dateStyle:'short'}).format(editedAt)+'</p>'
@@ -2083,7 +2086,7 @@ function rentReceiptMarkup(receipt) {
     const rentArtwork=artwork('किराया रसीद का मूल फॉर्म');
     return '<article class="rent-receipt-paper rent-receipt-signed">'+
       '<div class="rent-receipt-overlay receipt-art-top">'+rentArtwork+
-      '<strong class="receipt-value-number">'+escape(displayId)+'</strong>'+
+      '<strong class="receipt-value-number'+numberLayout.fitClass+'">'+numberMarkup+'</strong>'+
       '<strong class="receipt-value-date">'+escape(date)+'</strong>'+
       '<strong class="receipt-value-tenant">'+escape(renter?.name||rental.tenant)+'</strong></div>'+
       '<div class="receipt-period-lines"><div><b>माह</b><strong>'+escape(periods)+'</strong></div>'+

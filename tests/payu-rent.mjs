@@ -3,6 +3,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {forwardHash,reverseHash,payuRoute,payuWebhook,payuCheckout} from '../lib/payu-rent.js';
 import {autoReceiptHtml,indianMobile} from '../lib/payu-whatsapp.js';
+import {receiptNumberLayout} from '../public/receipt-number.js';
 import {ensureOnlinePaymentMethods,onlineMethodLabels,standardCheckoutMethods} from '../lib/payu-methods.js';
 import {writeFileSync} from 'node:fs';
 const mem=new DatabaseSync(':memory:');
@@ -160,6 +161,14 @@ assert.equal(report.orders.find(r=>r.id===old.id).whatsapp.length,0);
 const diagnostic=await (await payuRoute(db,env,req,{action:'whatsapp-pdf-check'})).json();
 assert.equal(diagnostic.ok,true);assert.equal(recipientMessages.length,5);assert.equal(countPayments(),5);
 assert.equal(indianMobile('+91 90000-00001'),'9000000001');
+// Long IDs remain complete, in two lines, both in browser markup and automatic PDF.
+const longNo='PAYU-MR0123456789abcdef012345';
+const layout=receiptNumberLayout(longNo);
+assert.equal(layout.fitClass,' receipt-number-fitted');assert.equal(layout.lines.length,2);assert.equal(layout.lines.join(''),longNo);
+assert.deepEqual(receiptNumberLayout('MR-123'),{fitClass:'',lines:['MR-123']});
+assert.equal(receiptNumberLayout('X'.repeat(60)).lines.join(''),'X'.repeat(60));assert.match(receiptNumberLayout('X'.repeat(60)).fitClass,/extra-compact/);
+const signed=autoReceiptHtml({name:'Test Tenant',receiptNo:longNo,date:'18/12/2026',amount:'100/-',periods:'December',shops:'Shop 01',monthCount:1,reference:'TEST',artwork:'data:image/webp;base64,AAAA'});
+assert.ok(signed.includes('<strong class="number receipt-number-fitted">'+layout.lines.map(x=>'<span class="receipt-number-line">'+x+'</span>').join('')+'</strong>'));assert.match(signed,/\.number\.receipt-number-fitted\{width:27%/);
 assert.doesNotMatch(autoReceiptHtml({name:'<script>alert(1)</script>',receiptNo:'<x>',date:'',amount:'1',periods:'',shops:'',monthCount:1,reference:''}),/<script>/);
 // Verify every newly offered PayU payment method creates exactly one correctly labeled receipt and WhatsApp message.
 for(const [code,method] of Object.entries({CC:'Credit Card',DC:'Debit Card',NB:'Net Banking',CASH:'Wallet'})){
