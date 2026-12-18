@@ -29,7 +29,7 @@ const callback=async(order,c,valid=true,isReturn=false)=>{
   const f={...fields,txnid:order.id,amount:'100.00',status:'success',key:c.key};f.hash=valid?await reverseHash(c,f):'bad';
   return payuWebhook(db,env,new Request('https://rent.masscom.co.in/api/payu-'+(isReturn?'return':'webhook'),{method:'POST',body:new URLSearchParams(f)}),isReturn);
 };
-const checkout=async(order,phone)=>payuCheckout(db,env,new Request('https://rent.masscom.co.in/api/payu-checkout?id='+order.id,{method:'POST',body:new URLSearchParams({firstname:'Test Payer',email:'test@example.com',phone})}));
+const checkout=async(order,phone)=>payuCheckout(db,env,new Request('https://rent.masscom.co.in/api/payu-checkout?id='+order.id,{method:'POST',body:new URLSearchParams({firstname:'Test Payer',phone})}));
 async function assertHandoff(response,endpoint){
   assert.equal(response.status,200);
   const html=await response.text(),csp=response.headers.get('Content-Security-Policy');
@@ -37,6 +37,8 @@ async function assertHandoff(response,endpoint){
   assert.ok(html.includes('id="payu-handoff" method="post" action="'+endpoint+'"'));
   assert.ok(html.includes('document.getElementById("payu-handoff").submit()'));
   assert.ok(html.includes('type="submit"'));
+  const billingEmail=endpoint.includes('test.payu.in')?'test@example.com':'info@masscom.co.in';
+  assert.ok(html.includes('name="email" value="'+billingEmail+'"'));
   assert.ok(html.includes('name="enforce_paymethod" value="'+standardCheckoutMethods+'"'));
   const styleNonce=html.match(/<style nonce="([a-f0-9]{32})">/)[1];
   assert.ok(csp.includes("style-src 'nonce-"+styleNonce+"'"));
@@ -82,7 +84,7 @@ const startPage=await payuCheckout(db,env,new Request('https://rent.masscom.co.i
 assert.equal(startPage.status,200);
 assert.match(startPage.headers.get('Content-Security-Policy'),/form-action 'self'$/);
 const startHtml=await startPage.text();
-assert.doesNotMatch(startHtml,/<script/);
+assert.doesNotMatch(startHtml,/<script/);assert.doesNotMatch(startHtml,/name="email"|type="email"/);
 assert.match(startHtml,/contact-form/);assert.match(startHtml,/मोबाइल नंबर/);assert.match(startHtml,/₹100\.00/);
 const styleNonce=startHtml.match(/<style nonce="([a-f0-9]{32})">/)[1];assert.ok(startPage.headers.get('Content-Security-Policy').includes("style-src 'nonce-"+styleNonce+"'"));
 if(process.env.PAYU_THEME_PREVIEW)writeFileSync(process.env.PAYU_THEME_PREVIEW,startHtml);
@@ -101,6 +103,10 @@ assert.deepEqual(mem.prepare("SELECT * FROM payments WHERE id='legacy'").get(),l
 assert.ok(mem.prepare("SELECT name FROM sqlite_schema WHERE name='payments_lease_month'").get());
 mem.prepare("DELETE FROM payments WHERE id='legacy'").run();
 await assertHandoff(await checkout(live,'9000000002'),'https://secure.payu.in/_payment');
+const forged=await payuCheckout(db,env,new Request('https://rent.masscom.co.in/api/payu-checkout?id='+live.id,{method:'POST',body:new URLSearchParams({firstname:'Test Payer',phone:'9000000002',email:'external@example.com'})}));
+const forgedHtml=await forged.text();assert.match(forgedHtml,/name="email" value="info@masscom\.co\.in"/);assert.doesNotMatch(forgedHtml,/external@example\.com/);
+const expectedFields={key:'live-key',txnid:live.id,amount:'100.00',productinfo:'Masscom Rent',firstname:'Test Payer',email:'info@masscom.co.in'};
+assert.ok(forgedHtml.includes('name="hash" value="'+await forwardHash(liveConfig,expectedFields)+'"'));
 assert.equal((await checkout(live,'9000000003')).status,409);
 assert.equal((await checkout(duplicate,'9000000002')).status,200);
 // A temporarily unreachable verifier must never issue a receipt or advise paying again.

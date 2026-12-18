@@ -58,3 +58,5 @@ After the template has been approved, set Production text variable `PAYU_QR_REMI
 
 ### Standard payment methods and checkout theme
 Hosted Checkout requests the five standard payment categories (`upi|creditcard|debitcard|netbanking|cashcard`). PayU determines which are actually available on the merchant account/device. The app records the payment method only from verified provider information. An atomic, schema-checked D1 table upgrade expands the receipt-method constraint while preserving existing columns, rows and indexes; if the upgrade is unavailable, the existing UPI flow remains available and the admin payment notice reports the limitation. The QR reminder still links to Hosted Checkout; this is not a native DBQR.
+
+The public checkout asks the payer only for name and mobile. The server fills PayU's required email with the merchant-owned billing contact (`PAYU_BILLING_EMAIL`, optional; defaults to `info@masscom.co.in`) and computes the hash using that same value. It does not collect or accept a payer-provided email. Confirm with PayU that a merchant billing contact is accepted for your checkout flow; payer receipts continue via WhatsApp.
