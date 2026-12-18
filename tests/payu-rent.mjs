@@ -28,6 +28,18 @@ const callback=async(order,c,valid=true,isReturn=false)=>{
   return payuWebhook(db,env,new Request('https://rent.masscom.co.in/api/payu-'+(isReturn?'return':'webhook'),{method:'POST',body:new URLSearchParams(f)}),isReturn);
 };
 const checkout=async(order,phone)=>payuCheckout(db,env,new Request('https://rent.masscom.co.in/api/payu-checkout?id='+order.id,{method:'POST',body:new URLSearchParams({firstname:'Test Payer',email:'test@example.com',phone})}));
+async function assertHandoff(response,endpoint){
+  assert.equal(response.status,200);
+  const html=await response.text(),csp=response.headers.get('Content-Security-Policy');
+  const nonce=html.match(/<script nonce="([a-f0-9]{32})">/)[1];
+  assert.ok(html.includes('id="payu-handoff" method="post" action="'+endpoint+'"'));
+  assert.ok(html.includes('document.getElementById("payu-handoff").submit()'));
+  assert.ok(html.includes('type="submit"'));
+  assert.ok(csp.includes("script-src 'nonce-"+nonce+"'"));
+  assert.ok(csp.includes("form-action 'self' https://payu.in https://*.payu.in"));
+  assert.ok(csp.includes("default-src 'none'"));
+  assert.doesNotMatch(html,/name="salt"|live-salt|test-salt/);
+}
 const row=id=>mem.prepare('SELECT * FROM payu_rent_orders WHERE id=?').get(id);
 const states=id=>mem.prepare('SELECT phone,role,status FROM payu_receipt_whatsapp WHERE order_id=? ORDER BY phone').all(id).map(x=>({...x}));
 const countPayments=()=>mem.prepare('SELECT COUNT(*) AS n FROM payments').get().n;
@@ -60,13 +72,18 @@ globalThis.fetch=async(url,init)=>{
 
 // Test mode never posts receipts or sends WhatsApp, even when auto delivery is enabled.
 const testOrder=await create();
+const startPage=await payuCheckout(db,env,new Request('https://rent.masscom.co.in/api/payu-checkout?id='+testOrder.id));
+assert.equal(startPage.status,200);
+assert.match(startPage.headers.get('Content-Security-Policy'),/form-action 'self'$/);
+assert.doesNotMatch(await startPage.text(),/<script/);
+await assertHandoff(await checkout(testOrder,'9000000002'),'https://test.payu.in/_payment');
 assert.equal((await callback(testOrder,config,false)).status,401);assert.equal(verifyCalls,0);
 assert.equal((await callback(testOrder,config)).status,200);assert.equal(countPayments(),0);
 assert.equal(row(testOrder.id).status,'PAID');assert.equal(recipientMessages.length,0);
 
 env.PAYU_MODE='live';
 const live=await create(),duplicate=await create();
-assert.equal((await checkout(live,'9000000002')).status,200);
+await assertHandoff(await checkout(live,'9000000002'),'https://secure.payu.in/_payment');
 assert.equal((await checkout(live,'9000000003')).status,409);
 assert.equal((await checkout(duplicate,'9000000002')).status,200);
 // A temporarily unreachable verifier must never issue a receipt or advise paying again.
