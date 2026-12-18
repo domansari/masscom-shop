@@ -1,3 +1,4 @@
+import {onlineMethodLabels,isAdditionalPayuMethod} from '../../lib/payu-methods.js';
 import {recovery} from '../../lib/recovery.js';
 import {sandboxWebhook} from '../../lib/cashfree-sandbox.js';
 import {payuRoute,payuCheckout,payuWebhook} from '../../lib/payu-rent.js';
@@ -362,7 +363,7 @@ async function ensureZeroRent(db) {
       lease_id TEXT NOT NULL REFERENCES leases_zero_rent(id),
       month TEXT NOT NULL,
       amount INTEGER NOT NULL CHECK(amount > 0),
-      method TEXT NOT NULL CHECK(method IN ('Cash','UPI','Bank Transfer','Cheque')),
+      method TEXT NOT NULL CHECK(method IN ('Cash','UPI','Bank Transfer','Cheque','Credit Card','Debit Card','Net Banking','Wallet')),
       paid_on TEXT NOT NULL,
       transaction_id TEXT,
       receipt_group TEXT,
@@ -720,7 +721,7 @@ export async function onRequest(context) {
       const pdf=Uint8Array.from(atob(data.pdf),char=>char.charCodeAt(0));
       const filename=(isDeposit?'Security-Deposit-Receipt-':'Receipt-')+String(receipt.receipt_number||receipt.id)
         .replace(/[^\p{L}\p{N}._-]+/gu,'-').slice(0,100)+'.pdf';
-      const methods={Cash:'नकद',UPI:'यूपीआई','Bank Transfer':'बैंक ट्रांसफ़र',Cheque:'चेक'};
+      const methods={Cash:'नकद','Bank Transfer':'बैंक ट्रांसफ़र',Cheque:'चेक',...onlineMethodLabels};
       const monthFormat=new Intl.DateTimeFormat('hi-IN',{timeZone:'UTC',month:'long',year:'numeric'});
       const months=[...new Set(items.map(item=>item.month))];
       const periods=[
@@ -1280,17 +1281,18 @@ export async function onRequest(context) {
       const transactionId = typeof data.transaction_id==='string' ? data.transaction_id.trim() : '';
       const requested = data.items;
       if (!id || receiptNumber.length>60 || !dateValid(data.paid_on) || data.paid_on>day() ||
-          !['Cash','UPI','Bank Transfer','Cheque'].includes(data.method) ||
-          (data.method==='UPI' && (!transactionId || transactionId.length>100)) ||
+          !(['Cash','UPI','Bank Transfer','Cheque'].includes(data.method)||isAdditionalPayuMethod(data.method)) ||
+          ((data.method==='UPI'||isAdditionalPayuMethod(data.method)) && (!transactionId || transactionId.length>100)) ||
           !Array.isArray(requested) || !requested.length || requested.length>1200 ||
           requested.some(item=>!item || !validAmount(item.amount))) {
         return send({error:'रसीद की राशि, तारीख और भुगतान का विवरण जाँचें।'},400);
       }
       await ensureReceiptEditColumns(db);
-      const {results:original} = await db.prepare(`SELECT id,lease_id,month,edit_revision FROM payments
+      const {results:original} = await db.prepare(`SELECT id,lease_id,month,edit_revision,method,transaction_id FROM payments
         WHERE receipt_group=? OR (receipt_group IS NULL AND id=?)`).bind(id,id).all();
       const anchor = original.find(item=>item.id===id);
       if (!anchor) return send({error:'रसीद नहीं मिली।'},404);
+      if ((isAdditionalPayuMethod(anchor.method)||isAdditionalPayuMethod(data.method)) && (data.method!==anchor.method||transactionId!==anchor.transaction_id)) return send({error:'सत्यापित PayU भुगतान का तरीका या संदर्भ नहीं बदला जा सकता।'},409);
 
       const conflict = () => send({error:'रसीद बदल चुकी है। पेज रीफ़्रेश करके फिर संपादित करें।'},409);
       let items = requested;
@@ -1338,7 +1340,7 @@ export async function onRequest(context) {
           receipt_number=excluded.receipt_number,receipt_group=excluded.receipt_group,
           edited_at=excluded.edited_at,edit_revision=excluded.edit_revision`).bind(
           JSON.stringify(allocations),id,id,items[0].lease_id,data.method,data.paid_on,
-          data.method==='UPI'?transactionId:null,receiptNumber||null,id,new Date().toISOString(),revision,id,anchor.edit_revision),
+          (data.method==='UPI'||isAdditionalPayuMethod(data.method))?transactionId:null,receiptNumber||null,id,new Date().toISOString(),revision,id,anchor.edit_revision),
         // The new revision exists only if validation and the replacement write succeeded in this batch.
         db.prepare(`DELETE FROM payments WHERE receipt_group=?
           AND id NOT IN (SELECT json_extract(value,'$.id') FROM json_each(?))

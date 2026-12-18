@@ -40,6 +40,8 @@ topButton.addEventListener('click',()=>{
 });
 new MutationObserver(updateTopButton).observe(root,{childList:true,subtree:true});
 const methods = {Cash:'नकद',UPI:'यूपीआई','Bank Transfer':'बैंक ट्रांसफ़र',Cheque:'चेक'};
+const gatewayMethods={'Credit Card':'क्रेडिट कार्ड','Debit Card':'डेबिट कार्ड','Net Banking':'नेट बैंकिंग',Wallet:'वॉलेट'};
+const paymentLabels={...methods,...gatewayMethods};
 const shortDate = new Intl.DateTimeFormat('hi-IN',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'});
 const monthDate = new Intl.DateTimeFormat('hi-IN',{timeZone:'UTC',month:'long',year:'numeric'});
 const showDate = value => shortDate.format(new Date(value));
@@ -261,7 +263,7 @@ function tenancyPayments(receipts) {
     const kind = item.month==='opening' || item.month<paidMonth ? 'बकाया जमा' :
       item.month>paidMonth ? 'एडवांस जमा' : 'चालू किराया';
     return [showDate(item.paid_on),kind,paymentPeriod(item),money(item.amount),
-      escape(methods[receipt.method]),escape(receipt.receipt_number || '—'),
+      escape(paymentLabels[receipt.method]),escape(receipt.receipt_number || '—'),
       action('print',receipt.id,'रसीद देखें / प्रिंट करें')];
   }));
   const total = receipts.reduce((sum,p)=>sum+p.amount,0);
@@ -1391,7 +1393,7 @@ function render(error = '') {
       .sort((a,b)=>receiptSortDirection==='asc' ? a.paid_on.localeCompare(b.paid_on) : b.paid_on.localeCompare(a.paid_on));
     body = '<h2>किराये की रसीदें</h2><div class="receipt-filters">'+receiptControls+'</div>' + table(['भुगतान की तारीख','दुकान','किरायेदार','किराये का महीना','राशि','भुगतान का तरीका','ट्रांज़ैक्शन आईडी','रसीद नंबर',''],receipts.map(p=>[
       showDate(p.paid_on),[...new Set(p.items.map(item=>escape(shopLabel(shop(lease(item.lease_id).shop_id)))))].join('<br>'),escape(lease(p.lease_id).tenant),
-      p.items.map(paymentPeriod).join(' · '),money(p.amount),escape(methods[p.method]),escape(p.transaction_id || '—'),escape(p.receipt_number || '—'),action('edit-receipt',p.id,'रसीद संपादित करें','edit')+' '+action('print',p.id,'रसीद देखें / प्रिंट करें')
+      p.items.map(paymentPeriod).join(' · '),money(p.amount),escape(paymentLabels[p.method]),escape(p.transaction_id || '—'),escape(p.receipt_number || '—'),action('edit-receipt',p.id,'रसीद संपादित करें','edit')+' '+action('print',p.id,'रसीद देखें / प्रिंट करें')
     ]));
   } else {
     const metrics = [...collectionMetrics(current),
@@ -1435,7 +1437,7 @@ function render(error = '') {
   root.innerHTML = pageHeader+(isMarketPage ? body : '<section class="panel">'+body+'</section>');
   if(route==='online-payments'){
     const $=id=>root.querySelector('#'+id),status=$('payu-status'),report=$('payu-report'),panel=$('payu-link');
-    let rows=[],busy=false,mode='test',configured=false,cursor=0,whatsappConfigured=false,whatsappEnabled=false;
+    let rows=[],busy=false,mode='test',configured=false,cursor=0,whatsappConfigured=false,whatsappEnabled=false,standardMethodsReady=false;
     const paidSeen=new Set(ledger.payments.map(p=>p.receipt_group||p.id));
     const notificationLabels={PENDING:'भेजना बाकी',PREPARING:'PDF तैयार हो रही है',SENDING:'भेज रहे हैं',RETRY:'फिर जाँचें',FAILED:'असफल',UNKNOWN:'Meta पुष्टि बाकी — मैनुअल जाँच',ACCEPTED:'Meta ने स्वीकार किया',sent:'भेजा गया',delivered:'डिलीवर',read:'पढ़ा गया',failed:'डिलीवरी विफल'};
     const roleLabels={TENANT:'किरायेदार',PAYER:'भुगतानकर्ता',BOTH:'दोनों (एक नंबर)'};
@@ -1459,14 +1461,14 @@ function render(error = '') {
       $('payu-qr-download').onclick=()=>{const canvas=$('payu-qr').querySelector('canvas');if(!canvas)return;const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download='payu-'+row.id+'.png';a.click();};
     };
     const render=()=>{
-      $('payu-mode').textContent=mode.toUpperCase();$('payu-notice').textContent=!configured?'PayU keys अभी कॉन्फ़िगर नहीं हैं।':mode==='test'?'परीक्षण मोड — वास्तविक किराया या बैंक भुगतान नहीं।':'लाइव मोड — केवल सत्यापित UPI भुगतान पर रसीद बनेगी। '+(whatsappConfigured?'WhatsApp रसीद ऑटोमेटिक है।':whatsappEnabled?'WhatsApp सेटअप अधूरा है।':'WhatsApp ऑटोमेटिक भेजना अभी बंद है।');
+      $('payu-mode').textContent=mode.toUpperCase();$('payu-notice').textContent=!configured?'PayU keys अभी कॉन्फ़िगर नहीं हैं।':mode==='test'?'परीक्षण मोड — वास्तविक किराया या बैंक भुगतान नहीं।':(standardMethodsReady?'लाइव मोड — सत्यापित ऑनलाइन भुगतान पर रसीद बनेगी। ':'लाइव मोड — अभी केवल UPI उपलब्ध है; अन्य भुगतान तरीकों का सेटअप बाकी है। ')+(whatsappConfigured?'WhatsApp रसीद ऑटोमेटिक है।':whatsappEnabled?'WhatsApp सेटअप अधूरा है।':'WhatsApp ऑटोमेटिक भेजना अभी बंद है।');
       $('payu-test-controls').hidden=mode!=='test';$('payu-create').disabled=!configured;
       $('payu-metrics').innerHTML=['ACTIVE','PAID','PENDING','REVIEW','FAILED'].map(k=>{const subset=rows.filter(r=>r.status===k&&r.mode===mode);return '<article class="cf-stat"><small>'+k+'</small><strong>'+money(subset.reduce((n,r)=>n+r.amount,0))+'</strong><span>'+subset.length+' भुगतान</span></article>';}).join('');
       report.innerHTML=table(['संदर्भ / तारीख','किरायेदार','मोड','राशि','स्थिति','WhatsApp रसीद','कार्य'],rows.map(r=>[escape(r.id)+'<br>'+escape(r.created_at.slice(0,10)),escape(snapshot(r)?.name||'—'),escape(r.mode),money(r.amount),escape(r.status),waSummary(r),'<button data-payu-status="'+escape(r.id)+'">स्थिति जाँचें</button> '+(['ACTIVE','FAILED'].includes(r.status)&&Date.parse(r.expires_at)>Date.now()?'<button data-payu-link="'+escape(r.id)+'">लिंक / QR</button> ':'')+(r.status==='PAID'&&r.mode==='live'?'<a href="#receipts" class="button">रसीदें / WhatsApp</a>':'')+(r.status==='REVIEW'?' <strong>मैनुअल मिलान आवश्यक</strong>':'')]));
       report.querySelectorAll('[data-payu-status]').forEach(b=>b.onclick=()=>run({action:'status',id:b.dataset.payuStatus}));
       report.querySelectorAll('[data-payu-link]').forEach(b=>b.onclick=()=>showLink(rows.find(r=>r.id===b.dataset.payuLink)));
     };
-    const refresh=async()=>{const x=await api('payu');if(!report.isConnected)return;rows=x.orders;mode=x.mode;configured=x.configured;whatsappConfigured=x.whatsapp_configured;whatsappEnabled=x.whatsapp_enabled;await refreshLedger(rows);if(report.isConnected)render();};
+    const refresh=async()=>{const x=await api('payu');if(!report.isConnected)return;rows=x.orders;mode=x.mode;configured=x.configured;whatsappConfigured=x.whatsapp_configured;whatsappEnabled=x.whatsapp_enabled;standardMethodsReady=x.standard_methods_ready;await refreshLedger(rows);if(report.isConnected)render();};
     const run=async data=>{if(busy)return;busy=true;status.textContent='PayU से संपर्क…';try{const r=await api('payu',data);if(!report.isConnected)return;await refresh();status.textContent='स्थिति: '+r.status;if(r.url)showLink(r);}catch(e){status.textContent=e.message;}finally{busy=false;}};
     $('payu-test-one').onclick=()=>run({action:'create',amount:100});$('payu-test-ten').onclick=()=>run({action:'create',amount:1000});
     $('payu-create').onclick=()=>{const opt=$('payu-target').selectedOptions[0];if(!opt?.value){status.textContent='किरायेदार चुनें।';return;}const [kind,id]=opt.value.split('/');run({action:'create-rent',kind,id,as_of:ledger.today.slice(0,7),expected_amount:Number(opt.dataset.amount)});};
@@ -1962,7 +1964,9 @@ function openReceiptEditor(id) {
   const renterOptions=[...renters.entries()].sort(([,a],[,b])=>a.name.localeCompare(b.name,'hi'))
     .map(([key,renter])=>'<option value="'+escape(key)+'"'+(key===currentRenter?' selected':'')+'>'+
       escape(renter.name)+'</option>').join('');
-  const upi=receipt.method==='UPI';
+  const gateway=Object.hasOwn(gatewayMethods,receipt.method);
+  const upi=receipt.method==='UPI'||gateway;
+  const editableMethods=gateway?{[receipt.method]:gatewayMethods[receipt.method]}:methods;
   dialog('रसीद संपादित करें',
     '<label>किरायेदार<select id="receipt-edit-renter">'+renterOptions+'</select></label>'+
     '<div id="receipt-edit-items"></div>'+
@@ -1970,9 +1974,9 @@ function openReceiptEditor(id) {
     '<p>कुल भुगतान <strong id="receipt-edit-total"></strong></p>'+
     '<label>रसीद नंबर<input name="receipt_number" maxlength="60" value="'+escape(receipt.receipt_number)+'"></label>'+
     '<label>भुगतान की तारीख<input type="date" name="paid_on" required max="'+ledger.today+'" value="'+escape(receipt.paid_on)+'"></label>'+
-    '<label>भुगतान का तरीका<select name="method">'+Object.entries(methods).map(([key,label])=>
+    '<label>भुगतान का तरीका<select name="method">'+Object.entries(editableMethods).map(([key,label])=>
       '<option value="'+key+'"'+(receipt.method===key?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
-    '<label id="edit-receipt-transaction"'+(upi?'':' hidden')+'>यूपीआई ट्रांज़ैक्शन आईडी<input name="transaction_id" maxlength="100" value="'+
+    '<label id="edit-receipt-transaction"'+(upi?'':' hidden')+'>'+(gateway?'PayU ट्रांज़ैक्शन आईडी':'यूपीआई ट्रांज़ैक्शन आईडी')+'<input name="transaction_id" maxlength="100" value="'+
       escape(receipt.transaction_id)+'"'+(upi?' required':' disabled')+'></label>',
     'edit-receipt',values=>{
       const items=[...lines.children].map(row=>({
@@ -2048,7 +2052,7 @@ function openReceiptEditor(id) {
   renter.addEventListener('change',()=>showRenter(renter.value===currentRenter?originalItems:[]));
   add.onclick=()=>addLine().focus();
   modal.querySelector('[name="method"]').addEventListener('change',event=>{
-    const isUpi=event.target.value==='UPI';
+    const isUpi=event.target.value==='UPI'||Object.hasOwn(gatewayMethods,event.target.value);
     const input=transaction.querySelector('input');
     transaction.hidden=input.disabled=!isUpi;
     input.required=isUpi;
@@ -2105,8 +2109,8 @@ function rentReceiptMarkup(receipt) {
     '<b>दुकान संख्या</b><strong>'+escape(shops)+'</strong></div>'+
     (isDeposit?'':'<small class="receipt-month-count">'+monthCount+'</small>')+
     '<p class="rent-receipt-statement">'+(isDeposit?'की सुरक्षा राशि प्राप्त की ।':'का किराया प्राप्त किया ।')+'</p>'+
-    '<p class="rent-receipt-method">'+escape(methods[receipt.method]||receipt.method)+
-    (receipt.transaction_id?' · '+(isDeposit?'संदर्भ':'UPI संदर्भ')+' '+escape(receipt.transaction_id):'')+'</p>'+
+    '<p class="rent-receipt-method">'+escape(paymentLabels[receipt.method]||receipt.method)+
+    (receipt.transaction_id?' · '+(isDeposit?'संदर्भ':receipt.method==='UPI'?'UPI संदर्भ':'PayU संदर्भ')+' '+escape(receipt.transaction_id):'')+'</p>'+
     '<footer><div class="rent-receipt-amount"><span>₹</span>'+amountValue+'</div>'+
     signatures+'</footer>'+edited+'</article>';
 }

@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS payments (
   lease_id TEXT NOT NULL REFERENCES leases(id),
   month TEXT NOT NULL,
   amount INTEGER NOT NULL CHECK(amount > 0),
-  method TEXT NOT NULL CHECK(method IN ('Cash','UPI','Bank Transfer','Cheque')),
+  method TEXT NOT NULL CHECK(method IN ('Cash','UPI','Bank Transfer','Cheque','Credit Card','Debit Card','Net Banking','Wallet')),
   paid_on TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS payment_month ON payments(lease_id, month);

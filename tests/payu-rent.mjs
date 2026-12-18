@@ -3,9 +3,11 @@ import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {forwardHash,reverseHash,payuRoute,payuWebhook,payuCheckout} from '../lib/payu-rent.js';
 import {autoReceiptHtml,indianMobile} from '../lib/payu-whatsapp.js';
+import {ensureOnlinePaymentMethods,onlineMethodLabels,standardCheckoutMethods} from '../lib/payu-methods.js';
+import {writeFileSync} from 'node:fs';
 const mem=new DatabaseSync(':memory:');
 const db={prepare(sql){let args=[];return {bind(...x){args=x;return this;},run(){const r=mem.prepare(sql).run(...args);return {meta:{changes:r.changes}};},first(){return mem.prepare(sql).get(...args)||null;},all(){return {results:mem.prepare(sql).all(...args)};}};},async batch(stmts){mem.exec('BEGIN');try{const r=stmts.map(s=>s.run());mem.exec('COMMIT');return r;}catch(e){mem.exec('ROLLBACK');throw e;}}};
-mem.exec("CREATE TABLE tenants(id TEXT PRIMARY KEY,name TEXT,phone TEXT);CREATE TABLE markets(id TEXT PRIMARY KEY,name TEXT);CREATE TABLE shops(id TEXT PRIMARY KEY,code TEXT,market_id TEXT);CREATE TABLE leases(id TEXT PRIMARY KEY,shop_id TEXT,tenant TEXT,tenant_id TEXT,phone TEXT,rent INTEGER,opening INTEGER,start_month TEXT,end_month TEXT);CREATE TABLE payments(id TEXT PRIMARY KEY,lease_id TEXT,month TEXT,amount INTEGER,method TEXT,paid_on TEXT,transaction_id TEXT,receipt_number TEXT UNIQUE,receipt_group TEXT)");
+mem.exec("CREATE TABLE tenants(id TEXT PRIMARY KEY,name TEXT,phone TEXT);CREATE TABLE markets(id TEXT PRIMARY KEY,name TEXT);CREATE TABLE shops(id TEXT PRIMARY KEY,code TEXT,market_id TEXT);CREATE TABLE leases(id TEXT PRIMARY KEY,shop_id TEXT,tenant TEXT,tenant_id TEXT,phone TEXT,rent INTEGER,opening INTEGER,start_month TEXT,end_month TEXT);CREATE TABLE payments(id TEXT PRIMARY KEY,lease_id TEXT,month TEXT,amount INTEGER,method TEXT CHECK(method IN ('Cash','UPI','Bank Transfer','Cheque')),paid_on TEXT,transaction_id TEXT,receipt_number TEXT UNIQUE,receipt_group TEXT);CREATE INDEX payments_lease_month ON payments(lease_id,month)");
 const date=new Date(Date.now()+19800000).toISOString().slice(0,7);
 const tenant='11111111-1111-1111-1111-111111111111',lease='22222222-2222-2222-2222-222222222222';
 mem.prepare('INSERT INTO tenants VALUES(?,?,?)').run(tenant,'Test Tenant','9000000001');
@@ -35,6 +37,9 @@ async function assertHandoff(response,endpoint){
   assert.ok(html.includes('id="payu-handoff" method="post" action="'+endpoint+'"'));
   assert.ok(html.includes('document.getElementById("payu-handoff").submit()'));
   assert.ok(html.includes('type="submit"'));
+  assert.ok(html.includes('name="enforce_paymethod" value="'+standardCheckoutMethods+'"'));
+  const styleNonce=html.match(/<style nonce="([a-f0-9]{32})">/)[1];
+  assert.ok(csp.includes("style-src 'nonce-"+styleNonce+"'"));
   assert.ok(csp.includes("script-src 'nonce-"+nonce+"'"));
   assert.ok(csp.includes("form-action 'self' https://payu.in https://*.payu.in"));
   assert.ok(csp.includes("default-src 'none'"));
@@ -43,18 +48,19 @@ async function assertHandoff(response,endpoint){
 const row=id=>mem.prepare('SELECT * FROM payu_rent_orders WHERE id=?').get(id);
 const states=id=>mem.prepare('SELECT phone,role,status FROM payu_receipt_whatsapp WHERE order_id=? ORDER BY phone').all(id).map(x=>({...x}));
 const countPayments=()=>mem.prepare('SELECT COUNT(*) AS n FROM payments').get().n;
+let providerMode='UPI';
 let verifyCalls=0,pdfRequests=0,uploads=0,recipientMessages=[],verifyUnavailable=false,messageUnavailable=false,pdfUnavailable=false;
 globalThis.fetch=async(url,init)=>{
   if(String(url).includes('/merchant/postservice')){
     verifyCalls++;
     if(verifyUnavailable)return new Response('Gateway unavailable',{status:502});
     const id=new URLSearchParams(init.body).get('var1');
-    return Response.json({transaction_details:{[id]:{txnid:id,amt:'100.00',status:'success',unmappedstatus:'captured',mihpayid:'provider-'+id,mode:'UPI'}}});
+    return Response.json({transaction_details:{[id]:{txnid:id,amt:'100.00',status:'success',unmappedstatus:'captured',mihpayid:'provider-'+id,mode:providerMode}}});
   }
   if(String(url).endsWith('/browser-run/pdf')){
     pdfRequests++;const body=JSON.parse(init.body);
     assert.equal(body.pdfOptions.format,'a5');assert.equal(body.pdfOptions.landscape,true);
-    assert.match(body.html,/Test Tenant/);assert.match(body.html,/Market \/ 001/);assert.match(body.html,/100\/-/);
+    assert.match(body.html,/Test Tenant/);assert.match(body.html,/Market \/ 001/);assert.match(body.html,/100\/-/);assert.match(body.html,new RegExp(onlineMethodLabels[({UPI:'UPI',CC:'Credit Card',DC:'Debit Card',NB:'Net Banking',CASH:'Wallet'})[providerMode]]));
     assert.doesNotMatch(body.html,/900000000[12]/);
     if(pdfUnavailable)return new Response('',{status:429});
     return new Response('%PDF-mock-test',{headers:{'Content-Type':'application/pdf'}});
@@ -75,7 +81,11 @@ const testOrder=await create();
 const startPage=await payuCheckout(db,env,new Request('https://rent.masscom.co.in/api/payu-checkout?id='+testOrder.id));
 assert.equal(startPage.status,200);
 assert.match(startPage.headers.get('Content-Security-Policy'),/form-action 'self'$/);
-assert.doesNotMatch(await startPage.text(),/<script/);
+const startHtml=await startPage.text();
+assert.doesNotMatch(startHtml,/<script/);
+assert.match(startHtml,/contact-form/);assert.match(startHtml,/मोबाइल नंबर/);assert.match(startHtml,/₹100\.00/);
+const styleNonce=startHtml.match(/<style nonce="([a-f0-9]{32})">/)[1];assert.ok(startPage.headers.get('Content-Security-Policy').includes("style-src 'nonce-"+styleNonce+"'"));
+if(process.env.PAYU_THEME_PREVIEW)writeFileSync(process.env.PAYU_THEME_PREVIEW,startHtml);
 await assertHandoff(await checkout(testOrder,'9000000002'),'https://test.payu.in/_payment');
 assert.equal((await callback(testOrder,config,false)).status,401);assert.equal(verifyCalls,0);
 assert.equal((await callback(testOrder,config)).status,200);assert.equal(countPayments(),0);
@@ -83,6 +93,13 @@ assert.equal(row(testOrder.id).status,'PAID');assert.equal(recipientMessages.len
 
 env.PAYU_MODE='live';
 const live=await create(),duplicate=await create();
+// Existing cash receipt, reference and index survive atomic schema upgrade.
+mem.prepare("INSERT INTO payments VALUES('legacy',?,'opening',100,'Cash','2026-01-01','legacy-ref','LEGACY','legacy')").run(lease);
+const legacy=mem.prepare("SELECT * FROM payments WHERE id='legacy'").get();
+await ensureOnlinePaymentMethods(db);
+assert.deepEqual(mem.prepare("SELECT * FROM payments WHERE id='legacy'").get(),legacy);
+assert.ok(mem.prepare("SELECT name FROM sqlite_schema WHERE name='payments_lease_month'").get());
+mem.prepare("DELETE FROM payments WHERE id='legacy'").run();
 await assertHandoff(await checkout(live,'9000000002'),'https://secure.payu.in/_payment');
 assert.equal((await checkout(live,'9000000003')).status,409);
 assert.equal((await checkout(duplicate,'9000000002')).status,200);
@@ -131,11 +148,23 @@ mem.prepare('UPDATE leases SET rent=50000 WHERE id=?').run(lease);
 const old=await create();assert.equal((await callback(old,liveConfig)).status,200);assert.equal(recipientMessages.length,5);
 assert.equal(countPayments(),5);
 const report=await (await payuRoute(db,env,new Request('https://rent.masscom.co.in/api/payu'),{})).json();
-assert.equal(report.whatsapp_configured,true);
+assert.equal(report.whatsapp_configured,true);assert.equal(report.standard_methods_ready,true);
 assert.equal(report.orders.find(r=>r.id===same.id).whatsapp[0].phone,'******0001');
 assert.equal(report.orders.find(r=>r.id===old.id).whatsapp.length,0);
 const diagnostic=await (await payuRoute(db,env,req,{action:'whatsapp-pdf-check'})).json();
 assert.equal(diagnostic.ok,true);assert.equal(recipientMessages.length,5);assert.equal(countPayments(),5);
 assert.equal(indianMobile('+91 90000-00001'),'9000000001');
 assert.doesNotMatch(autoReceiptHtml({name:'<script>alert(1)</script>',receiptNo:'<x>',date:'',amount:'1',periods:'',shops:'',monthCount:1,reference:''}),/<script>/);
-console.log('PayU hash, callback recovery, test isolation, live receipt idempotency, competing payments, two-recipient WhatsApp deduplication, safe retries and masked report passed');
+// Verify every newly offered PayU payment method creates exactly one correctly labeled receipt and WhatsApp message.
+for(const [code,method] of Object.entries({CC:'Credit Card',DC:'Debit Card',NB:'Net Banking',CASH:'Wallet'})){
+ providerMode=code;mem.prepare('UPDATE leases SET rent=rent+10000 WHERE id=?').run(lease);
+ const o=await create();await assertHandoff(await checkout(o,'9000000001'),'https://secure.payu.in/_payment');
+ const before=countPayments(),messages=recipientMessages.length;
+ assert.equal((await callback(o,liveConfig)).status,200);assert.equal(row(o.id).status,'PAID');
+ assert.equal(mem.prepare('SELECT method FROM payments WHERE id=?').get(row(o.id).receipt_id).method,method);
+ assert.equal(countPayments(),before+1);assert.equal(recipientMessages.length,messages+1);
+ assert.equal((await callback(o,liveConfig)).status,200);assert.equal(countPayments(),before+1);
+}
+providerMode='unknown';mem.prepare('UPDATE leases SET rent=rent+10000 WHERE id=?').run(lease);
+const unknown=await create();await checkout(unknown,'9000000001');const before=countPayments();await callback(unknown,liveConfig);assert.equal(row(unknown.id).status,'REVIEW');assert.equal(countPayments(),before);
+console.log('PayU multiple methods, migration, themed checkout, hash, callback recovery, test isolation, live receipt idempotency, competing payments, two-recipient WhatsApp deduplication, safe retries and masked report passed');
