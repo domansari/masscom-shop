@@ -1,3 +1,4 @@
+import {expenditurePeriod,bazaarExpenditurePeriod} from '../../lib/expenditure-period.js';
 import {ensureExpenditures,expenditureRoute} from '../../lib/expenditures.js';
 import {onlineMethodLabels,isAdditionalPayuMethod} from '../../lib/payu-methods.js';
 import {recovery} from '../../lib/recovery.js';
@@ -178,6 +179,11 @@ async function bazaarRegister(db, method, data, query, request) {
     return send({format:'masscom-bazaar-v1',rows:rows.results,entries:entries.results});
   }
   if (method==='GET') {
+    if (query.get('period_summary')==='1') {
+      const period=expenditurePeriod(query.get('year'),query.get('month'),day());
+      if (!period) return send({error:'साल और महीना सही चुनें।'},400);
+      return send(await bazaarExpenditurePeriod(db,period));
+    }
     const from=query.get('from');
     const to=query.get('to');
     if (!dateValid(from) || !dateValid(to) || from>to || Date.parse(to)-Date.parse(from)>30*86400000) {

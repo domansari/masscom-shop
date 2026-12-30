@@ -5,33 +5,57 @@ export function mountExpenditure({root,modal,ledger,api,load,escape,money,showDa
   if (state.month===null) state.month=ledger.today.slice(0,7);
   const rows=ledger.expenditures||[];
   const summaryId=crypto.randomUUID();
-  const currentMonth=ledger.today.slice(0,7);
+  const today=ledger.today;
+  const currentYear=Number(today.slice(0,4));
+  state.summaryYear??=String(currentYear>=2026 && currentYear<=2030?currentYear:2026);
+  state.summaryMonth??='all';
   const sum=items=>items.reduce((n,r)=>n+r.amount,0);
-  const rentReceived=ledger.payments.filter(p=>p.paid_on<=ledger.today);
-  const rentTotal=sum(rentReceived);
-  const rentMonth=sum(rentReceived.filter(p=>p.paid_on.startsWith(currentMonth)));
-  const active=rows.filter(r=>!r.voided_at && r.spent_on<=ledger.today);
-  const transfers=active.filter(r=>r.entry_type==='home_transfer');
-  const expenseMonth=sum(active.filter(r=>r.entry_type!=='home_transfer' && r.spent_on.startsWith(currentMonth)));
-  const transferMonth=sum(transfers.filter(r=>r.spent_on.startsWith(currentMonth)));
-  const shopAmount=()=>state.shopPeriod==='total'?rentTotal:rentMonth;
-  let bazaarMonth=null, bazaarLifetime=null, bazaarExpense=null, bazaarError='';
-  const pending=()=>bazaarError?'उपलब्ध नहीं':'लोड हो रहा है…';
-  const metric=(label,value)=>'<div class="metric">'+label+'<strong>'+value+'</strong></div>';
-  const summaryMarkup=()=>'<section class="panel" data-exp-summary="'+summaryId+'"><h2>खर्च का सारांश</h2><div class="metrics expenditure-summary">'+
-    '<div class="metric">दुकान का किराया<select data-rent-period aria-label="दुकान किराये की अवधि">'+
-      '<option value="month"'+(state.shopPeriod!=='total'?' selected':'')+'>इस महीने</option>'+
-      '<option value="total"'+(state.shopPeriod==='total'?' selected':'')+'>अब तक कुल</option></select><strong>'+money(shopAmount())+'</strong></div>'+
-    metric('बाज़ार की इस महीने की वसूली',bazaarMonth===null?pending():money(bazaarMonth))+
-    metric('दुकान + बाज़ार का जोड़',bazaarMonth===null?pending():money(shopAmount()+bazaarMonth))+
-    metric('इस महीने का खर्च',bazaarExpense===null?pending():money(expenseMonth+bazaarExpense))+
-    '<div class="metric expenditure-balance">कैश इन हैंड<strong>'+(bazaarLifetime===null?pending():money(rentTotal+bazaarLifetime-sum(active)))+
-      '</strong><small>अब तक, सभी भुगतान माध्यम</small><div>ट्रांसफर टू होम · इस महीने <b>'+money(transferMonth)+'</b></div></div>'+
-    '</div>'+(bazaarError?'<p role="status">'+escape(bazaarError)+' <button data-retry-bazaar>फिर कोशिश करें</button></p>':'')+'</section>';
+  const metric=(label,value,detail='')=>'<div class="metric">'+label+'<strong>'+value+'</strong>'+detail+'</div>';
+  const months=Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'));
+  const monthName=new Intl.DateTimeFormat('hi-IN',{timeZone:'UTC',month:'long'});
+  let periodData=null, summaryError='', summaryRequest=0;
+  const calculate=()=>{
+    if(!periodData) return null;
+    const {from,yearStart,cutoff}=periodData;
+    const inPeriod=date=>date>=from && date<=cutoff;
+    const inYear=date=>date>=yearStart && date<=cutoff;
+    const payments=ledger.payments.filter(p=>p.paid_on<=cutoff);
+    const outflows=rows.filter(r=>!r.voided_at && r.spent_on<=cutoff);
+    const expenses=outflows.filter(r=>r.entry_type!=='home_transfer');
+    const transfers=outflows.filter(r=>r.entry_type==='home_transfer');
+    const rent=sum(payments.filter(p=>inPeriod(p.paid_on)));
+    const expense=sum(expenses.filter(r=>inPeriod(r.spent_on)))+periodData.expense;
+    const yearExpense=sum(expenses.filter(r=>inYear(r.spent_on)))+periodData.yearExpense;
+    return {rent,expense,yearExpense,bazaar:periodData.collected,
+      balance:sum(payments)+periodData.netToDate-sum(outflows),
+      transfer:sum(transfers.filter(r=>inPeriod(r.spent_on))),
+      yearTransfer:sum(transfers.filter(r=>inYear(r.spent_on)))};
+  };
+  const summaryMarkup=()=>{
+    const values=calculate(), pending=summaryError?'उपलब्ध नहीं':'लोड हो रहा है…';
+    const amount=key=>values?money(values[key]):pending;
+    const detail=values && state.summaryMonth!=='all'
+      ? '<small>साल की शुरुआत से अब तक '+money(values.yearExpense)+'</small>':'';
+    return '<section class="panel" data-exp-summary="'+summaryId+'"><div class="toolbar expenditure-period-header"><h2>खर्च का सारांश</h2>'+
+      '<div class="expenditure-period-controls"><label>साल<select data-summary-year>'+[2026,2027,2028,2029,2030].map(y=>
+        '<option value="'+y+'"'+(String(y)===state.summaryYear?' selected':'')+'>'+y+'</option>').join('')+'</select></label>'+
+      '<label>महीना<select data-summary-month><option value="all"'+(state.summaryMonth==='all'?' selected':'')+'>सभी महीने</option>'+
+      months.map(m=>'<option value="'+m+'"'+(state.summaryMonth===m?' selected':'')+'>'+monthName.format(new Date('2026-'+m+'-01T00:00:00Z'))+'</option>').join('')+
+      '</select></label></div></div><div class="metrics expenditure-summary">'+
+      metric('दुकान का किराया',amount('rent'))+metric('बाज़ार की वसूली',amount('bazaar'))+
+      metric('दुकान + बाज़ार का जोड़',values?money(values.rent+values.bazaar):pending)+
+      metric('चुनी अवधि का खर्च',amount('expense'),detail)+
+      '<div class="metric expenditure-balance">कैश इन हैंड<strong>'+amount('balance')+'</strong>'+
+      (values?'<small>'+showDate(periodData.cutoff)+' तक · सभी माध्यम</small>':'')+
+      '<div>ट्रांसफर टू होम · चुनी अवधि <b>'+amount('transfer')+'</b>'+
+      (values && state.summaryMonth!=='all'?'<small>साल की शुरुआत से '+money(values.yearTransfer)+'</small>':'')+'</div></div>'+
+      '</div>'+(summaryError?'<p role="status">'+escape(summaryError)+' <button data-retry-bazaar>फिर कोशिश करें</button></p>':'')+'</section>';
+  };
   const bindSummary=()=>{
-    const period=root.querySelector('[data-rent-period]');
-    if(period) period.onchange=()=>{state.shopPeriod=period.value;updateSummary();};
-    root.querySelector('[data-retry-bazaar]')?.addEventListener('click',()=>void loadBazaarMonth());
+    const year=root.querySelector('[data-summary-year]'), month=root.querySelector('[data-summary-month]');
+    if(year) year.onchange=()=>{state.summaryYear=year.value;void loadSummary();};
+    if(month) month.onchange=()=>{state.summaryMonth=month.value;void loadSummary();};
+    root.querySelector('[data-retry-bazaar]')?.addEventListener('click',()=>void loadSummary());
   };
   const updateSummary=()=>{
     const panel=root.querySelector('[data-exp-summary="'+summaryId+'"]');
@@ -39,16 +63,18 @@ export function mountExpenditure({root,modal,ledger,api,load,escape,money,showDa
     panel.outerHTML=summaryMarkup();
     bindSummary();
   };
-  const loadBazaarMonth=async()=>{
-    bazaarError='';
-    updateSummary();
+  const loadSummary=async()=>{
+    const request=++summaryRequest;
+    periodData=null;summaryError='';updateSummary();
     try {
-      const query=new URLSearchParams({from:currentMonth+'-01',to:ledger.today,day:ledger.today,summary:'1',lifetime:'1'});
-      const summary=await api('bazaar-register?'+query);
-      bazaarMonth=summary.collectedMonth;
-      bazaarExpense=summary.expenseMonth;
-      bazaarLifetime=summary.lifetime;
-    } catch (error) { bazaarError=error.message; }
+      const query=new URLSearchParams({period_summary:'1',year:state.summaryYear,month:state.summaryMonth});
+      const result=await api('bazaar-register?'+query);
+      if(request!==summaryRequest) return;
+      periodData=result;
+    } catch(error) {
+      if(request!==summaryRequest) return;
+      summaryError=error.message;
+    }
     updateSummary();
   };
   const monthLabel=m=>new Intl.DateTimeFormat('hi-IN',{timeZone:'UTC',month:'long',year:'numeric'}).format(new Date(m+'-01'));
@@ -114,6 +140,6 @@ export function mountExpenditure({root,modal,ledger,api,load,escape,money,showDa
   };
   if (state.category&&!rows.some(r=>r.category===state.category)) state.category='';
   draw();
-  void loadBazaarMonth();
+  void loadSummary();
 }
 mountExpenditure.filters={month:null,category:'',voided:false};
