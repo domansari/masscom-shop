@@ -1,3 +1,4 @@
+import {ensureExpenditures,expenditureRoute} from '../../lib/expenditures.js';
 import {onlineMethodLabels,isAdditionalPayuMethod} from '../../lib/payu-methods.js';
 import {recovery} from '../../lib/recovery.js';
 import {sandboxWebhook} from '../../lib/cashfree-sandbox.js';
@@ -583,6 +584,8 @@ export async function onRequest(context) {
     if (!id || !await db.prepare('SELECT id FROM sessions WHERE id=? AND expires>?').bind(id,Date.now()).first()) {
       return send({error:'कृपया लॉगिन करें।'},401);
     }
+    if (route==='ledger' || route==='expenditures') await ensureExpenditures(db);
+    if (route==='expenditures') return await expenditureRoute(db,method,data,{today:day(),verify:password=>verifyPassword(db,request,password),send});
     if (route==='payu') return await payuRoute(db,env,request,data,waitUntil);
     if (route==='cashfree-sandbox') return send({error:'Cashfree is retired; use PayU.'},410);
     if (['ledger','save-deposit-receipt','send-deposit-receipt','edit-allocation','edit-deposit','leases'].includes(route)) await ensureDepositReceiptColumns(db);
@@ -658,16 +661,17 @@ export async function onRequest(context) {
     }
     if (method === 'GET' && route === 'ledger') {
       await ensureReceiptArtwork(db);
-      const [shops, leases, payments, markets, tenants, depositReturns, receiptArtwork] = await db.batch([
+      const [shops, leases, payments, markets, tenants, depositReturns, receiptArtwork, expenditures] = await db.batch([
         db.prepare('SELECT shops.*, archived_shop_codes.code AS original_code, (archived_shops.shop_id IS NOT NULL OR archived_markets.market_id IS NOT NULL) AS is_archived FROM shops LEFT JOIN archived_shops ON archived_shops.shop_id=shops.id LEFT JOIN archived_markets ON archived_markets.market_id=shops.market_id LEFT JOIN archived_shop_codes ON archived_shop_codes.shop_id=shops.id ORDER BY COALESCE(archived_shop_codes.code,shops.code) COLLATE NOCASE'),
         db.prepare('SELECT leases.*, EXISTS (SELECT 1 FROM deposit_return_cancellations c WHERE c.lease_id=leases.id) AS deposit_return_cancelled FROM leases ORDER BY start_month DESC'),
         db.prepare('SELECT * FROM payments ORDER BY paid_on DESC, rowid DESC'),
         db.prepare('SELECT markets.*, archived_markets.market_id IS NOT NULL AS is_archived FROM markets LEFT JOIN archived_markets ON archived_markets.market_id=markets.id ORDER BY markets.rowid'),
         db.prepare('SELECT id,name,father_name,phone,address,business,tenant_id_number,photo IS NOT NULL AS has_photo,is_active, archived_tenants.tenant_id IS NOT NULL AS is_archived FROM tenants LEFT JOIN archived_tenants ON archived_tenants.tenant_id=tenants.id ORDER BY name COLLATE NOCASE'),
         db.prepare('SELECT lease_id,returned_on,description,attachment_name,created_at FROM deposit_returns'),
-        db.prepare('SELECT id FROM rent_receipt_artwork WHERE id=1')
+        db.prepare('SELECT id FROM rent_receipt_artwork WHERE id=1'),
+        db.prepare('SELECT * FROM expenditures ORDER BY spent_on DESC, created_at DESC')
       ]);
-      return send({shops:shops.results.map(({original_code,...shop})=>({...shop,code:original_code ?? shop.code})), leases:leases.results, payments:payments.results, markets:markets.results, tenants:tenants.results, deposit_returns:depositReturns.results,receipt_artwork:Boolean(receiptArtwork.results.length), today:day()});
+      return send({expenditures:expenditures.results,shops:shops.results.map(({original_code,...shop})=>({...shop,code:original_code ?? shop.code})), leases:leases.results, payments:payments.results, markets:markets.results, tenants:tenants.results, deposit_returns:depositReturns.results,receipt_artwork:Boolean(receiptArtwork.results.length), today:day()});
     }
     if (method === 'GET' && route === 'deposit-return-file') {
       const row = await db.prepare('SELECT attachment_data,attachment_name FROM deposit_returns WHERE lease_id=?').bind(url.searchParams.get('id')||'').first();
