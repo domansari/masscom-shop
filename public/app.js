@@ -1,4 +1,4 @@
-import {mountExpenditure} from './expenditure.js?v=6';
+import {mountExpenditure} from './expenditure.js?v=7';
 import {mountRecovery} from './wa-recovery.js?v=2';
 import {readTenantWorkbook} from './tenant-import.js?v=father1';
 import {receiptNumberLayout} from './receipt-number.js';
@@ -312,12 +312,14 @@ function renderMetrics(metrics) {
 }
 function dashboardHero(title) {
   return '<div class="hero dashboard-hero"><img class="dashboard-logo" src="/dashboard-logo.png" width="713" height="515" alt="लोगो"><div><h1>'+title+'</h1><p>मासकॉम इन्फोटेक सॉल्यूशंस</p></div>'+
+      (title==='खर्च'?'<div class="expense-hero-side">':'')+
       '<div class="dashboard-clock"><svg viewBox="0 0 80 80" aria-hidden="true"><circle class="clock-face" cx="40" cy="40" r="37"/>'+
       Array.from({length:12},(_,i)=>'<line class="clock-tick" x1="40" y1="8" x2="40" y2="'+(i%3===0?14:11)+'" transform="rotate('+i*30+' 40 40)"/>').join('')+
       '<line id="clock-hour" class="clock-hour" x1="40" y1="40" x2="40" y2="22"/>'+
       '<line id="clock-minute" class="clock-minute" x1="40" y1="40" x2="40" y2="15"/>'+
       '<line id="clock-second" class="clock-second" x1="40" y1="46" x2="40" y2="13"/>'+
-      '<circle class="clock-pin" cx="40" cy="40" r="3"/></svg><time id="date"></time></div></div>';
+      '<circle class="clock-pin" cx="40" cy="40" r="3"/></svg><time id="date"></time></div>'+
+      (title==='खर्च'?'<div class="expense-hero-comparison" id="expense-hero-comparison" aria-live="polite"></div></div>':'')+'</div>';
 }
 function startDashboardClock(container=root) {
   const hands = ['hour','minute','second'].map(name=>container.querySelector('#clock-'+name));
