@@ -1,5 +1,5 @@
 export function mountExpenditure({root,modal,ledger,api,load,escape,money,showDate,table,submit}) {
-  const categories=['मरम्मत','बिजली','पानी','सफाई','सुरक्षा','कर / शुल्क','वेतन','अन्य'];
+  const categories=["घरेलू खर्च","वेतन","मरम्मत और मजदूरी","एलपीजी गैस","क्रेडिट कार्ड","स्कूल फीस","फोन और मोबाइल","बिजली बिल, कर और शुल्क","किराया और भाड़ा","दवा","कार खर्च","व्यक्तिगत खर्च दाम","व्यक्तिगत खर्च अकबर","चैरिटी और मदरसा","अन्य खर्च"];
   const methods={Cash:'नकद',UPI:'यूपीआई','Bank Transfer':'बैंक ट्रांसफ़र',Cheque:'चेक',Other:'अन्य'};
   const state=mountExpenditure.filters;
   if (state.month===null) state.month=ledger.today.slice(0,7);
@@ -80,6 +80,8 @@ export function mountExpenditure({root,modal,ledger,api,load,escape,money,showDa
   const monthLabel=m=>new Intl.DateTimeFormat('hi-IN',{timeZone:'UTC',month:'long',year:'numeric'}).format(new Date(m+'-01'));
   const filtered=()=>rows.filter(r=>(state.voided||!r.voided_at)&&(!state.month||r.spent_on.startsWith(state.month))&&(!state.category||r.category===state.category))
     .sort((a,b)=>b.spent_on.localeCompare(a.spent_on)||b.created_at.localeCompare(a.created_at));
+  const orderedCategories=[...new Set([...categories,...rows.filter(r=>r.entry_type!=='home_transfer').map(r=>r.category)])];
+  const customCategory='__custom_expense_category__';
   const showForm=(row,voiding=false,home=false)=>{
     const transfer=home || row?.entry_type==='home_transfer';
     const field=(label,name,type,value,extra='')=>'<label>'+label+'<input name="'+name+'" type="'+type+'" value="'+escape(value)+'" '+extra+'></label>';
@@ -88,8 +90,10 @@ export function mountExpenditure({root,modal,ledger,api,load,escape,money,showDa
         field('रद्द करने का कारण','reason','text','','required maxlength="500"')+
         field('प्रशासक पासवर्ड','password','password','','required autocomplete="current-password"'):
         field('खर्च की तारीख','spent_on','date',row?.spent_on||ledger.today,'required max="'+escape(ledger.today)+'"')+
-        (transfer?'':field('श्रेणी','category','text',row?.category||'','required maxlength="80" list="expense-categories"')+
-        '<datalist id="expense-categories">'+categories.map(c=>'<option value="'+escape(c)+'"></option>').join('')+'</datalist>')+
+        (transfer?'':'<label>श्रेणी<select name="category" required data-category-select><option value="">श्रेणी चुनें</option>'+
+        orderedCategories.map(c=>'<option value="'+escape(c)+'"'+(row?.category===c?' selected':'')+'>'+escape(c)+'</option>').join('')+
+        '<option value="'+customCategory+'">नई श्रेणी लिखें</option></select></label>'+
+        '<label data-custom-category style="display:none">नई श्रेणी<input name="custom_category" maxlength="80" disabled></label>')+
         field('राशि (₹)','amount','number',row?row.amount/100:'','required min="0.01" max="100000000" step="0.01"')+
         '<label>विवरण<textarea name="description" required maxlength="500">'+escape(row?.description||'')+'</textarea></label>'+
         '<label>भुगतान माध्यम<select name="method" required>'+Object.entries(methods).filter(([v])=>!transfer||['Cash','Bank Transfer','UPI'].includes(v)).map(([v,label])=>
@@ -97,7 +101,16 @@ export function mountExpenditure({root,modal,ledger,api,load,escape,money,showDa
         (transfer?'':field('रेफरेंस (वैकल्पिक)','reference','text',row?.reference||'','maxlength="120"')))+
       '<p class="error" role="alert"></p><div class="toolbar"><button type="button" data-cancel>रद्द करें</button><button type="submit" class="primary">'+(voiding?'खर्च रद्द करें':transfer?'ट्रांसफर करके सेव करें':'सेव करें')+'</button></div></form>';
     modal.querySelector('[data-cancel]').onclick=()=>modal.close();
+    const categorySelect=modal.querySelector('[data-category-select]');
+    if(categorySelect) categorySelect.onchange=()=>{
+      const label=modal.querySelector('[data-custom-category]'), input=label.querySelector('input');
+      const custom=categorySelect.value===customCategory;
+      label.style.display=custom?'':'none';input.disabled=!custom;input.required=custom;
+      if(custom) input.focus();
+    };
     modal.querySelector('form').onsubmit=e=>submit(e,async values=>{
+      if(values.category===customCategory) values.category=values.custom_category.trim();
+      delete values.custom_category;
       const amount=Math.round(Number(values.amount)*100);
       await api('expenditures',voiding?{action:'void',id:row.id,revision:row.revision,reason:values.reason,password:values.password}:
         {...values,action:'save',entry_type:transfer?'home_transfer':'expense',id:row?.id,revision:row?.revision,amount});
@@ -109,7 +122,7 @@ export function mountExpenditure({root,modal,ledger,api,load,escape,money,showDa
   const draw=()=>{
     const visible=filtered(), total=visible.filter(r=>!r.voided_at).reduce((n,r)=>n+r.amount,0);
     const months=[...new Set([ledger.today.slice(0,7),...rows.map(r=>r.spent_on.slice(0,7))])].sort().reverse();
-    const cats=[...new Set(rows.map(r=>r.category))].sort();
+    const cats=[...new Set([...orderedCategories,...rows.map(r=>r.category)])];
     root.innerHTML=summaryMarkup()+'<section class="panel"><div class="toolbar"><h2>खर्च रजिस्टर · Expenditure</h2><div><button class="primary" data-add-expense>नया खर्च जोड़ें</button> <button class="expense-home-button" data-add-home>ट्रांसफर टू होम</button> <button data-export-expense>CSV डाउनलोड</button></div></div>'+
       '<div class="receipt-filters"><label>महीना<select data-exp-month><option value="">सभी महीने</option>'+
       months.map(m=>'<option value="'+m+'"'+(m===state.month?' selected':'')+'>'+monthLabel(m)+'</option>').join('')+'</select></label>'+
