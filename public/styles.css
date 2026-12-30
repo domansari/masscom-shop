@@ -623,3 +623,11 @@ dialog:has(#receipt-edit-items){width:min(700px,calc(100% - 24px));max-height:90
 .expense-home-button:hover{background:#991b1b;color:#fff}
 @media(max-width:900px){.expenditure-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.expenditure-summary .metric{padding:8px}.expenditure-balance{grid-column:1/-1}}
+
+/* Expenditure period selection */
+.expenditure-period-header{justify-content:flex-start;align-items:end;margin-bottom:10px}
+.expenditure-period-header h2{align-self:center;margin-inline-end:auto}
+.expenditure-period-controls{display:flex;gap:8px;flex-wrap:wrap}
+.expenditure-period-controls label{display:grid;gap:3px;font-size:.85rem}
+.expenditure-period-controls select{font:inherit;min-width:100px;padding:6px 9px}
+.expenditure-summary .metric small{display:block;font-size:.74rem;color:#cbd5e1;margin-top:4px}
