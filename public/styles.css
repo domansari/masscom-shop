@@ -582,11 +582,31 @@ dialog:has(#receipt-edit-items){width:min(700px,calc(100% - 24px));max-height:90
 /* Rent dashboard summary and payment shortcut */
 .rent-nav-payment{flex:none;white-space:nowrap;cursor:pointer}
 .rent-nav-payment:focus-visible{outline:2px solid #a5f3fc;outline-offset:2px}
-.rent-summary .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
-.rent-summary-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.rent-summary-charts .rent-chart{box-shadow:none;background:#ffffff08;backdrop-filter:none}
-.rent-market-chart{margin-top:16px}
-@media(max-width:700px){
-  .rent-summary-charts{grid-template-columns:1fr}
-  .rent-summary .metrics{grid-template-columns:1fr}
+.rent-summary .toolbar{margin-bottom:10px}
+.rent-summary-scroll{overflow-x:auto;scrollbar-width:thin}
+.rent-summary-layout{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(135px,.72fr) minmax(0,1fr);
+  align-items:stretch;gap:10px;min-width:490px
+}
+.rent-summary-layout .rent-chart{
+  display:grid;grid-template-columns:76px minmax(0,1fr);gap:5px 9px;align-content:start;
+  padding:10px;border-radius:10px;box-shadow:none;background:#ffffff08;backdrop-filter:none
+}
+.rent-summary-layout .rent-chart h2{grid-column:1/-1;font-size:.95rem;margin:0 0 3px}
+.rent-summary-layout .rent-donut{width:76px;height:76px;margin:auto}
+.rent-summary-layout .rent-chart ul{align-self:center;gap:4px}
+.rent-summary-layout .rent-chart li{gap:4px;flex-wrap:nowrap;font-size:.72rem;min-width:0}
+.rent-summary-layout .rent-chart-label{display:grid;gap:1px;overflow-wrap:anywhere}
+.rent-summary-layout .rent-swatch{width:8px;height:8px;flex:none}
+.rent-summary-totals{display:grid;grid-template-rows:repeat(2,minmax(0,1fr));gap:6px}
+.rent-summary-totals .metric{padding:8px 10px;border-radius:8px;font-size:.8rem;overflow-wrap:anywhere}
+.rent-summary-totals .metric strong{font-size:1.15rem;margin-top:3px}
+@media(max-width:900px){
+  .rent-summary-layout .rent-chart{grid-template-columns:1fr;gap:4px}
+  .rent-summary-layout .rent-donut{width:58px;height:58px}
+  .rent-summary-layout .rent-chart ul{gap:3px}
+  .rent-summary-layout .rent-chart-label{display:flex;flex-wrap:wrap;gap:2px 5px}
+}
+@media(max-width:520px){
+  .rent-summary{padding:10px}
 }

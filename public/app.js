@@ -1407,31 +1407,23 @@ function render(error = '') {
   } else {
     const metrics = [['पिछले महीनों का बकाया',overdue()],
       ['इस महीने का बाकी किराया',rentRows(current).reduce((sum,r)=>sum+r.balance,0)]];
-    const blocked = activeShops().filter(s=>s.is_blocked).length;
-    const rentable = activeShops().filter(s=>!s.is_blocked);
-    const rented = rentable.filter(s=>occupied(s.id)).length;
-    const reserved = rentable.filter(s=>!occupied(s.id) && ledger.leases.some(l=>l.shop_id===s.id && l.start_month>current)).length;
     const monthRent = rentRows(current);
     const advance = ledger.payments.filter(p=>p.month!=='opening' && p.month>current).reduce((sum,p)=>sum+p.amount,0);
-    const counts = new Intl.NumberFormat('hi-IN');
-    const marketChart = chartPanel('मार्केट और दुकानें · '+counts.format(activeMarkets().length)+' मार्केट',[
-      ['किराये पर',rented,'#34d399'],['खाली',rentable.length-rented-reserved,'#60a5fa'],
-      ['आगे के लिए आवंटित',reserved,'#fbbf24'],['स्वयं उपयोग',blocked,'#a78bfa']
-    ],value=>counts.format(value));
-    const summaryCharts = chartPanel('चालू महीना · '+showMonth(current),[
+    const monthChart = chartPanel('चालू महीना · '+showMonth(current),[
       ['किराया जमा',monthRent.reduce((sum,row)=>sum+row.paid,0),'#34d399'],
       ['किराया बाकी',monthRent.reduce((sum,row)=>sum+row.balance,0),'#fb7185']
-    ],money) +
-    chartPanel('बकाया और एडवांस',[
+    ],money);
+    const duesChart = chartPanel('बकाया और एडवांस',[
       ['पुराना बकाया',Math.max(0,overdue()),'#fb7185'],
       ['चालू माह बकाया',Math.max(0,monthRent.reduce((sum,row)=>sum+Math.max(0,row.balance),0)),'#fbbf24'],
       ['कुल एडवांस',advance,'#60a5fa']
     ],money);
     const cards = [['किरायेदार प्रबंधन','किरायेदार जोड़ें, आवंटन करें, संदेश भेजें','♙','tenants'],
       ['मासिक किराया','किराया जमा करें और बकाया देखें','₹','rent'],['किराये की रसीदें','भुगतान देखें और रसीद प्रिंट करें','▤','receipts']];
-    root.innerHTML = '<section class="panel rent-summary">'+toolbar('किराये का सारांश')+'<div class="metrics">'+
-      renderMetrics(metrics)+'</div><div class="rent-summary-charts">'+summaryCharts+'</div></section>'+
-      '<div class="rent-market-chart">'+marketChart+'</div>'+
+    root.innerHTML = '<section class="panel rent-summary">'+toolbar('किराये का सारांश')+
+      '<div class="rent-summary-scroll" tabindex="0" aria-label="किराये के चार्ट और बकाया"><div class="rent-summary-layout">'+
+      monthChart+'<div class="rent-summary-totals">'+renderMetrics(metrics)+'</div>'+duesChart+
+      '</div></div></section>'+
       '<div class="grid dashboard-grid"><section class="card"><span class="icon" aria-hidden="true">▦</span><h2>मार्केट और दुकानें</h2>'+
       '<nav class="catalog-tabs" aria-label="मार्केट और दुकानें"><a class="button" href="#shop-markets">मार्केट <strong>'+activeMarkets().length+'</strong></a>'+
       '<a class="button" href="#shops">दुकानें <strong>'+activeShops().length+'</strong></a></nav></section>'+cards.map(([title,description,icon,target])=>'<a class="card" href="#'+target+'"><span class="icon" aria-hidden="true">'+icon+'</span><h2>'+title+'</h2><p>'+description+'</p></a>').join('')+
