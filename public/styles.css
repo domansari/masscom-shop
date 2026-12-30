@@ -578,3 +578,15 @@ dialog:has(#receipt-edit-items){width:min(700px,calc(100% - 24px));max-height:90
   .cf-dashboard .cf-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
   .cf-dashboard #payu-create{width:100%;white-space:normal}
 }
+
+/* Rent dashboard summary and payment shortcut */
+.rent-nav-payment{flex:none;white-space:nowrap;cursor:pointer}
+.rent-nav-payment:focus-visible{outline:2px solid #a5f3fc;outline-offset:2px}
+.rent-summary .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+.rent-summary-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.rent-summary-charts .rent-chart{box-shadow:none;background:#ffffff08;backdrop-filter:none}
+.rent-market-chart{margin-top:16px}
+@media(max-width:700px){
+  .rent-summary-charts{grid-template-columns:1fr}
+  .rent-summary .metrics{grid-template-columns:1fr}
+}

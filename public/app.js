@@ -16,6 +16,8 @@ const rentNavigation = document.querySelector('#rent-navigation');
 const rentShell = document.querySelector('#rent-shell');
 const rentDashboardHeading = document.querySelector('#rent-dashboard-heading');
 const rentMainNav = document.querySelector('#rent-main-nav');
+const rentNavPayment = document.querySelector('#rent-nav-payment');
+rentNavPayment.addEventListener('click',()=>{ if (ledger) openDashboardPayment(); });
 const bazaarMainNav = document.querySelector('#bazaar-main-nav');
 const shopSubnav = document.querySelector('#shop-subnav');
 const tenantSubnav = document.querySelector('#tenant-subnav');
@@ -1412,11 +1414,11 @@ function render(error = '') {
     const monthRent = rentRows(current);
     const advance = ledger.payments.filter(p=>p.month!=='opening' && p.month>current).reduce((sum,p)=>sum+p.amount,0);
     const counts = new Intl.NumberFormat('hi-IN');
-    const charts = chartPanel('मार्केट और दुकानें · '+counts.format(activeMarkets().length)+' मार्केट',[
+    const marketChart = chartPanel('मार्केट और दुकानें · '+counts.format(activeMarkets().length)+' मार्केट',[
       ['किराये पर',rented,'#34d399'],['खाली',rentable.length-rented-reserved,'#60a5fa'],
       ['आगे के लिए आवंटित',reserved,'#fbbf24'],['स्वयं उपयोग',blocked,'#a78bfa']
-    ],value=>counts.format(value)) +
-    chartPanel('चालू महीना · '+showMonth(current),[
+    ],value=>counts.format(value));
+    const summaryCharts = chartPanel('चालू महीना · '+showMonth(current),[
       ['किराया जमा',monthRent.reduce((sum,row)=>sum+row.paid,0),'#34d399'],
       ['किराया बाकी',monthRent.reduce((sum,row)=>sum+row.balance,0),'#fb7185']
     ],money) +
@@ -1427,9 +1429,9 @@ function render(error = '') {
     ],money);
     const cards = [['किरायेदार प्रबंधन','किरायेदार जोड़ें, आवंटन करें, संदेश भेजें','♙','tenants'],
       ['मासिक किराया','किराया जमा करें और बकाया देखें','₹','rent'],['किराये की रसीदें','भुगतान देखें और रसीद प्रिंट करें','▤','receipts']];
-    root.innerHTML = '<section class="panel">'+toolbar('किराये का सारांश',action('dashboard-payment','','किराया जमा करें','pay'))+'<div class="metrics">'+
-      renderMetrics(metrics)+'</div></section>'+
-      '<div class="rent-charts">'+charts+'</div>'+
+    root.innerHTML = '<section class="panel rent-summary">'+toolbar('किराये का सारांश')+'<div class="metrics">'+
+      renderMetrics(metrics)+'</div><div class="rent-summary-charts">'+summaryCharts+'</div></section>'+
+      '<div class="rent-market-chart">'+marketChart+'</div>'+
       '<div class="grid dashboard-grid"><section class="card"><span class="icon" aria-hidden="true">▦</span><h2>मार्केट और दुकानें</h2>'+
       '<nav class="catalog-tabs" aria-label="मार्केट और दुकानें"><a class="button" href="#shop-markets">मार्केट <strong>'+activeMarkets().length+'</strong></a>'+
       '<a class="button" href="#shops">दुकानें <strong>'+activeShops().length+'</strong></a></nav></section>'+cards.map(([title,description,icon,target])=>'<a class="card" href="#'+target+'"><span class="icon" aria-hidden="true">'+icon+'</span><h2>'+title+'</h2><p>'+description+'</p></a>').join('')+
