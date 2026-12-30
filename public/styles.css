@@ -631,3 +631,16 @@ dialog:has(#receipt-edit-items){width:min(700px,calc(100% - 24px));max-height:90
 .expenditure-period-controls label{display:grid;gap:3px;font-size:.85rem}
 .expenditure-period-controls select{font:inherit;min-width:100px;padding:6px 9px}
 .expenditure-summary .metric small{display:block;font-size:.74rem;color:#cbd5e1;margin-top:4px}
+
+.expense-hero-side{display:flex;align-items:center;justify-content:center;gap:clamp(8px,2vw,20px);flex:none}
+.expense-hero-comparison{display:flex;align-items:center;gap:8px;text-align:start}
+.expense-hero-pie{width:clamp(44px,6vw,64px);height:auto;flex:none}
+.expense-hero-legend{display:grid;gap:3px;font-size:clamp(.65rem,1.4vw,.8rem);line-height:1.25;color:#e2e8f0}
+.expense-hero-legend>div{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.expense-hero-legend svg{width:8px;height:8px;flex:none}
+.expense-hero-legend b{color:#fff}
+.expense-hero-comparison small{font-size:.7rem;color:#cbd5e1}
+@media(max-width:700px){
+  .dashboard-hero:has(.expense-hero-side){flex-wrap:wrap;gap:8px 14px}
+  .expense-hero-side{width:100%}
+}
