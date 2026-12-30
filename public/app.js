@@ -1,4 +1,4 @@
-import {mountExpenditure} from './expenditure.js?v=1';
+import {mountExpenditure} from './expenditure.js?v=2';
 import {mountRecovery} from './wa-recovery.js?v=2';
 import {readTenantWorkbook} from './tenant-import.js?v=father1';
 import {receiptNumberLayout} from './receipt-number.js';
@@ -11,6 +11,7 @@ const loginBrand = document.querySelector('#login-brand');
 const managementNav = document.querySelector('#management-nav');
 const rentNav = document.querySelector('#rent-nav');
 const marketNav = document.querySelector('#market-nav');
+const expenseNav = document.querySelector('#expense-nav');
 const rentNavigation = document.querySelector('#rent-navigation');
 const rentShell = document.querySelector('#rent-shell');
 const rentDashboardHeading = document.querySelector('#rent-dashboard-heading');
@@ -1048,14 +1049,14 @@ function render(error = '') {
     bazaarError='';
   }
   lastRenderedRoute=route;
-  const activeNav = ['markets','bazaar-summary','shop-backup'].includes(route) ? marketNav : rentNav;
-  for (const tab of [rentNav, marketNav]) {
+  const activeNav = route==='expenditure' ? expenseNav : ['markets','bazaar-summary','shop-backup'].includes(route) ? marketNav : rentNav;
+  for (const tab of [rentNav, marketNav, expenseNav]) {
     if (tab===activeNav) tab.setAttribute('aria-current','location');
     else tab.removeAttribute('aria-current');
   }
   for (const link of bazaarMainNav.querySelectorAll('a')) link.onclick=null;
   const isRent=activeNav===rentNav;
-  const heading=isRent?'दुकान किराया प्रबंधन':'बाज़ार प्रबंधन';
+  const heading=isRent?'दुकान किराया प्रबंधन':activeNav===expenseNav?'खर्च':'बाज़ार प्रबंधन';
   if (rentDashboardHeading.dataset.title!==heading) {
     rentDashboardHeading.innerHTML=dashboardHero(heading);
     rentDashboardHeading.dataset.title=heading;
@@ -1063,7 +1064,7 @@ function render(error = '') {
   rentShell.hidden=false;
   startDashboardClock(rentDashboardHeading);
   rentMainNav.hidden=!isRent;
-  bazaarMainNav.hidden=isRent;
+  bazaarMainNav.hidden=activeNav!==marketNav;
   shopSubnav.hidden=true;
   tenantSubnav.hidden=true;
   if (isRent) {
@@ -1402,8 +1403,8 @@ function render(error = '') {
       p.items.map(paymentPeriod).join(' · '),money(p.amount),escape(paymentLabels[p.method]),escape(p.transaction_id || '—'),escape(p.receipt_number || '—'),action('edit-receipt',p.id,'रसीद संपादित करें','edit')+' '+action('print',p.id,'रसीद देखें / प्रिंट करें')
     ]));
   } else {
-    const metrics = [...collectionMetrics(current),
-      ['पिछले महीनों का बकाया',overdue()],['इस महीने का बाकी किराया',rentRows(current).reduce((sum,r)=>sum+r.balance,0)]];
+    const metrics = [['पिछले महीनों का बकाया',overdue()],
+      ['इस महीने का बाकी किराया',rentRows(current).reduce((sum,r)=>sum+r.balance,0)]];
     const blocked = activeShops().filter(s=>s.is_blocked).length;
     const rentable = activeShops().filter(s=>!s.is_blocked);
     const rented = rentable.filter(s=>occupied(s.id)).length;
