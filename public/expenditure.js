@@ -1,5 +1,5 @@
 export function mountExpenditure({root,modal,ledger,api,load,escape,money,showDate,table,submit}) {
-  const categories=["घरेलू खर्च","वेतन","मरम्मत और मजदूरी","एलपीजी गैस","क्रेडिट कार्ड","स्कूल फीस","फोन और मोबाइल","बिजली बिल, कर और शुल्क","किराया और भाड़ा","दवा","कार खर्च","व्यक्तिगत खर्च दाम","व्यक्तिगत खर्च अकबर","चैरिटी और मदरसा","अन्य खर्च"];
+  const categories=["घरेलू खर्च","वेतन","मरम्मत और मजदूरी","एलपीजी गैस","क्रेडिट कार्ड","स्कूल फीस","फोन और मोबाइल","बिजली बिल, कर और शुल्क","किराया और भाड़ा","दवा","कार खर्च","व्यक्तिगत खर्च डॉम","व्यक्तिगत खर्च अकबर","चैरिटी और मदरसा","अन्य खर्च"];
   const methods={Cash:'नकद',UPI:'यूपीआई','Bank Transfer':'बैंक ट्रांसफ़र',Cheque:'चेक',Other:'अन्य'};
   const state=mountExpenditure.filters;
   if (state.month===null) state.month=ledger.today.slice(0,7);

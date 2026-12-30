@@ -1,4 +1,4 @@
-import {mountExpenditure} from './expenditure.js?v=5';
+import {mountExpenditure} from './expenditure.js?v=6';
 import {mountRecovery} from './wa-recovery.js?v=2';
 import {readTenantWorkbook} from './tenant-import.js?v=father1';
 import {receiptNumberLayout} from './receipt-number.js';
