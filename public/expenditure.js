@@ -51,7 +51,32 @@ export function mountExpenditure({root,modal,ledger,api,load,escape,money,showDa
       (values && state.summaryMonth!=='all'?'<small>साल की शुरुआत से '+money(values.yearTransfer)+'</small>':'')+'</div></div>'+
       '</div>'+(summaryError?'<p role="status">'+escape(summaryError)+' <button data-retry-bazaar>फिर कोशिश करें</button></p>':'')+'</section>';
   };
+  const renderComparison=()=>{
+    const host=document.getElementById('expense-hero-comparison');
+    if(!host) return;
+    const values=calculate();
+    if(!values) {
+      host.innerHTML='<small>'+(summaryError?'आंकड़े उपलब्ध नहीं':'आंकड़े लोड हो रहे हैं…')+'</small>';
+      return;
+    }
+    const items=[
+      ['कुल आमदनी',values.rent+values.bazaar,'#38bdf8'],
+      ['कुल खर्च',values.expense,'#fb7185'],
+      ['ट्रांसफर टू होम',values.transfer,'#fbbf24']
+    ];
+    const total=items.reduce((sum,[,value])=>sum+Math.max(0,value),0);
+    let offset=0;
+    const slices=items.map(([,value,color])=>{
+      const length=total?Math.max(0,value)/total*100:0, start=offset;
+      offset+=length;
+      return length?'<circle cx="20" cy="20" r="10" pathLength="100" fill="none" stroke="'+color+'" stroke-width="20" stroke-dasharray="'+length+' '+(100-length)+'" stroke-dashoffset="'+(-start)+'" transform="rotate(-90 20 20)"/>':'';
+    }).join('');
+    host.innerHTML='<svg class="expense-hero-pie" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#475569"/>'+slices+'</svg>'+
+      '<div class="expense-hero-legend">'+items.map(([label,value,color])=>
+        '<div><svg viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="4" fill="'+color+'"/></svg><span>'+label+' <b>'+money(value)+'</b></span></div>').join('')+'</div>';
+  };
   const bindSummary=()=>{
+    renderComparison();
     const year=root.querySelector('[data-summary-year]'), month=root.querySelector('[data-summary-month]');
     if(year) year.onchange=()=>{state.summaryYear=year.value;void loadSummary();};
     if(month) month.onchange=()=>{state.summaryMonth=month.value;void loadSummary();};
