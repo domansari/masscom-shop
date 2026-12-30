@@ -1,3 +1,4 @@
+import {mountExpenditure} from './expenditure.js?v=1';
 import {mountRecovery} from './wa-recovery.js?v=2';
 import {readTenantWorkbook} from './tenant-import.js?v=father1';
 import {receiptNumberLayout} from './receipt-number.js';
@@ -1109,6 +1110,10 @@ function render(error = '') {
       }).join('')+'</select></label><button type="submit">दिखाएँ</button></form>'+
       '<p id="bazaar-report-status" role="status"></p><div id="bazaar-report-output"></div></section>';
     bindBazaarReport();
+    return;
+  }
+  if (route==='expenditure') {
+    mountExpenditure({root,modal,ledger,api,load,escape,money,showDate,table,submit});
     return;
   }
   const tenantTab = route.split('/')[1] || 'tenants';
