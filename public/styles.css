@@ -610,3 +610,16 @@ dialog:has(#receipt-edit-items){width:min(700px,calc(100% - 24px));max-height:90
 @media(max-width:520px){
   .rent-summary{padding:10px}
 }
+
+/* Expenditure summary and home transfer */
+.expenditure-summary{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:12px 0 0}
+.expenditure-summary .metric{padding:10px;min-width:0;overflow-wrap:anywhere;font-size:.9rem}
+.expenditure-summary .metric strong{font-size:clamp(1rem,1.8vw,1.4rem);margin-top:5px}
+.expenditure-summary select{font:inherit;width:100%;margin-top:5px;padding:4px 6px}
+.expenditure-balance small{display:block;color:#cbd5e1;font-size:.72rem}
+.expenditure-balance>div{border-top:1px solid #ffffff33;margin-top:7px;padding-top:6px;font-size:.8rem}
+.expenditure-balance b{display:block;color:#fecaca}
+.expense-home-button{background:#b91c1c;color:#fff;border:1px solid #fca5a5;font-weight:700}
+.expense-home-button:hover{background:#991b1b;color:#fff}
+@media(max-width:900px){.expenditure-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.expenditure-summary .metric{padding:8px}.expenditure-balance{grid-column:1/-1}}

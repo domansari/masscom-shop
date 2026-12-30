@@ -186,7 +186,16 @@ async function bazaarRegister(db, method, data, query, request) {
     if (query.get('summary')==='1') {
       const selected=query.get('day')??day();
       if (!dateValid(selected)) return send({error:'वैध तारीख़ चुनें।'},400);
-      return send(await bazaarCollectionTotals(db,from,to,selected,query.get('chart')==='month'));
+      const totals=await bazaarCollectionTotals(db,from,to,selected,query.get('chart')==='month');
+      if (query.get('lifetime')==='1') {
+        const lifetime=await db.prepare(`SELECT COALESCE(SUM(entries.paise),0) AS amount,
+          COALESCE(SUM(CASE WHEN entries.entry_date>=? AND row.section<>'expense' THEN entries.paise ELSE 0 END),0) AS collectedMonth,
+          COALESCE(SUM(CASE WHEN entries.entry_date>=? AND row.section='expense' THEN -entries.paise ELSE 0 END),0) AS expenseMonth
+          FROM bazaar_daily_entries AS entries JOIN bazaar_register AS row ON row.id=entries.row_id
+          WHERE row.section NOT LIKE 'deleted:%' AND entries.entry_date<=?`).bind(day().slice(0,7)+'-01',day().slice(0,7)+'-01',day()).first();
+        return send({...totals,lifetime:lifetime.amount,collectedMonth:lifetime.collectedMonth,expenseMonth:lifetime.expenseMonth});
+      }
+      return send(totals);
     }
     const [,rows,entries]=await db.batch([
       normalizeBazaarRows,
